@@ -798,6 +798,11 @@ class CastController(
                     }
                 }
             }
+        } catch (e: Exception) {
+            // Whatever went wrong here, the listening ends as a lost connection
+            // (and is tried again), never as a crash.
+            android.util.Log.w("CastController", "listening failed", e)
+            reason = CastNotice.Lost
         } finally {
             output?.let {
                 runCatching { it.pause(); it.flush() }
@@ -811,6 +816,12 @@ class CastController(
             scope.launch {
                 if (session == handle) {
                     session = 0L
+                    val to = listeningTo
+                    val channel = (_ui.value as? CastUi.Listening)?.channel ?: CastNative.LIVE
+                    if (!stopping && reason == CastNotice.Lost && to != null && _ui.value is CastUi.Listening) {
+                        reconnect(to, channel)
+                        return@launch
+                    }
                     if (!stopping) _notice.value = reason
                     if (_ui.value is CastUi.Listening) _ui.value = CastUi.Idle
                 }
@@ -858,11 +869,44 @@ class CastController(
             .build()
     }
 
+    /**
+     * A connection lost while listening is tried again a few times before
+     * giving up: the screen stays meanwhile, as after a short hiccup.
+     */
+    private suspend fun reconnect(to: Found, channel: Int) {
+        // Marks the attempt: [stopListening] meanwhile sets [stopping] again.
+        stopping = false
+        for (attempt in 1..RECONNECT_ATTEMPTS) {
+            delay(RECONNECT_DELAY_MS * attempt)
+            if (stopping || _ui.value !is CastUi.Listening) return
+            val handle = withContext(Dispatchers.IO) {
+                runCatching { CastNative.clientConnect(dir, to.host, to.port, deviceName, channel) }.getOrNull()
+            } ?: continue
+            if (stopping || _ui.value !is CastUi.Listening || session != 0L) {
+                CastNative.clientClose(handle)
+                CastNative.clientFree(handle)
+                return
+            }
+            if (CastNative.clientNeedsCode(handle)) {
+                CastNative.clientClose(handle)
+                CastNative.clientFree(handle)
+                break
+            }
+            listen(handle, to, channel)
+            return
+        }
+        if (stopping || session != 0L) return
+        _notice.value = CastNotice.Lost
+        if (_ui.value is CastUi.Listening) _ui.value = CastUi.Idle
+    }
+
     fun stopListening() {
-        val handle = session.takeIf { it != 0L } ?: return
+        val handle = session
+        // Also while reconnecting, when there is no session.
+        if (handle == 0L && _ui.value !is CastUi.Listening) return
         stopping = true
-        CastNative.clientClose(handle)
         session = 0L
+        if (handle != 0L) CastNative.clientClose(handle)
         if (_ui.value is CastUi.Listening) _ui.value = CastUi.Idle
     }
 
@@ -872,7 +916,8 @@ class CastController(
         startBrowsing()
     }
 
-    val isListening: Boolean get() = session != 0L
+    /** Listening, or getting the connection back. */
+    val isListening: Boolean get() = session != 0L || _ui.value is CastUi.Listening
 
     /** Back to the start screen, ending whatever runs. */
     fun stopAll() {
@@ -892,6 +937,8 @@ class CastController(
         const val RADIOS_KEY = "radios"
         /** A radio nobody listens to plays on this long, then stops. */
         const val RADIO_IDLE_MS = 15_000L
+        const val RECONNECT_ATTEMPTS = 3
+        const val RECONNECT_DELAY_MS = 1_000L
     }
 
     private fun smallJpeg(bitmap: Bitmap): ByteArray {

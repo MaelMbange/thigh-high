@@ -326,10 +326,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
         }
-        // Playing our own music again ends listening to someone else's.
+        // Listening to someone else ends only when music is picked here (see
+        // [startLocal]): if our player starts on its own meanwhile (a headset or
+        // the system resuming it, as could happen between two tracks heard),
+        // it is paused again rather than cutting the broadcast.
         viewModelScope.launch {
             playback.map { it.isPlaying }.distinctUntilChanged().collect { playing ->
-                if (playing && cast.isListening) cast.stopListening()
+                if (playing && cast.isListening) controller?.pause()
             }
         }
         viewModelScope.launch {
@@ -419,7 +422,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         c.shuffleModeEnabled = false
         c.setMediaItems(list.map { it.toMediaItem() }, list.indexOf(track).coerceAtLeast(0), 0L)
         c.prepare()
-        c.play()
+        startLocal(c)
     }
 
     /** Plays the list shown in a random order, from a random track. */
@@ -435,7 +438,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         c.shuffleModeEnabled = true
         c.setMediaItems(list.map { it.toMediaItem() }, list.indices.random(), 0L)
         c.prepare()
-        c.play()
+        startLocal(c)
     }
 
     /** Puts [track] right after the one playing. */
@@ -451,7 +454,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             queueSource = null
             c.setMediaItem(track.toMediaItem())
             c.prepare()
-            c.play()
+            startLocal(c)
             return
         }
         val index = if (next) c.currentMediaItemIndex + 1 else c.mediaItemCount
@@ -639,6 +642,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** After [stop] the player is idle and must be prepared again. */
     private fun resume(c: Player) {
         if (c.playbackState == Player.STATE_IDLE) c.prepare()
+        startLocal(c)
+    }
+
+    /** Our own music, picked here, takes over from a broadcast being heard. */
+    private fun startLocal(c: Player) {
+        if (cast.isListening) cast.stopListening()
         c.play()
     }
 
