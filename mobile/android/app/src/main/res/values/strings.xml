@@ -212,7 +212,7 @@
     <string name="cast_code_changed">Trop d\'essais : un nouveau code est affiché sur l\'appareil.</string>
     <string name="cast_full">Cet appareil a déjà trop d\'auditeurs.</string>
     <string name="cast_other_version">Cet appareil utilise une autre version de thigh-high.</string>
-    <string name="cast_unreachable">Impossible de joindre l\'appareil sur le réseau.</string>
+    <string name="cast_unreachable">Impossible de joindre l\'appareil. Sur un Wi-Fi public ou d\'école, les appareils sont souvent isolés les uns des autres : essaie un partage de connexion.</string>
     <string name="cast_ended">La diffusion est terminée.</string>
     <string name="cast_lost">La connexion a été perdue.</string>
     <string name="cast_cant_start">Impossible de démarrer la diffusion.</string>

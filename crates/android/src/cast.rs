@@ -401,12 +401,19 @@ pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_clien
 ) -> jlong {
     let result = (|| -> Result<Client, String> {
         let dir = PathBuf::from(string(&mut env, &dir)?);
-        let host: IpAddr = string(&mut env, &host)?
-            .parse()
-            .map_err(|_| "io|bad address".to_string())?;
+        // One address or several, comma apart: tried in turn.
+        let addrs: Vec<SocketAddr> = string(&mut env, &host)?
+            .split(',')
+            .filter_map(|h| h.trim().parse::<IpAddr>().ok())
+            .map(|ip| SocketAddr::new(ip, port as u16))
+            .collect();
+        if addrs.is_empty() {
+            return Err("io|bad address".to_string());
+        }
         let name = string(&mut env, &name)?;
-        let addr = SocketAddr::new(host, port as u16);
-        match client::connect(&dir, addr, &name, channel as u32).map_err(|e| error_text(&e))? {
+        match client::connect_any(&dir, &addrs, &name, channel as u32)
+            .map_err(|e| error_text(&e))?
+        {
             Connected::Ready(session) => {
                 let closer = session.closer().ok();
                 let broadcaster = session.name().to_string();

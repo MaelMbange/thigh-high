@@ -2,7 +2,7 @@
 //! (Android uses NsdManager, which speaks the same protocol.)
 
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 
@@ -49,7 +49,11 @@ impl Drop for Announcement {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub name: String,
+    /// The first of [`Self::addrs`].
     pub addr: SocketAddr,
+    /// Every IPv4 address it announced, those on one of this device's
+    /// networks first: connections try them in turn.
+    pub addrs: Vec<SocketAddr>,
     /// Start of its key fingerprint ([`crate::Server::short_id`]).
     pub id: String,
     pub open: bool,
@@ -81,9 +85,16 @@ impl Browser {
         while let Ok(event) = self.events.try_recv() {
             match event {
                 ServiceEvent::ServiceResolved(info) => {
-                    let Some(ip) = info.get_addresses_v4().into_iter().min().map(IpAddr::V4) else {
+                    let mut ips: Vec<Ipv4Addr> = info.get_addresses_v4().into_iter().collect();
+                    if ips.is_empty() {
                         continue;
-                    };
+                    }
+                    let local = local_networks();
+                    ips.sort_by_key(|ip| (!local.iter().any(|net| same_network(net, ip)), *ip));
+                    let addrs: Vec<SocketAddr> = ips
+                        .iter()
+                        .map(|ip| SocketAddr::new(IpAddr::V4(*ip), info.get_port()))
+                        .collect();
                     let name = info
                         .get_fullname()
                         .strip_suffix(&format!(".{}", service_domain()))
@@ -92,7 +103,8 @@ impl Browser {
                         .replace("\\.", ".");
                     let found = Found {
                         name,
-                        addr: SocketAddr::new(ip, info.get_port()),
+                        addr: addrs[0],
+                        addrs,
                         id: info.get_property_val_str(txt::ID).unwrap_or("").to_string(),
                         open: info.get_property_val_str(txt::OPEN) == Some("1"),
                         compatible: info.get_property_val_str(txt::VERSION)
@@ -110,6 +122,23 @@ impl Browser {
         list.sort_by_key(|f| f.name.to_lowercase());
         list
     }
+}
+
+/// This device's IPv4 addresses with their netmask.
+fn local_networks() -> Vec<(Ipv4Addr, Ipv4Addr)> {
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| match i.addr {
+            if_addrs::IfAddr::V4(v4) if !v4.ip.is_loopback() => Some((v4.ip, v4.netmask)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn same_network((ip, mask): &(Ipv4Addr, Ipv4Addr), other: &Ipv4Addr) -> bool {
+    let mask = u32::from(*mask);
+    u32::from(*ip) & mask == u32::from(*other) & mask
 }
 
 impl Drop for Browser {

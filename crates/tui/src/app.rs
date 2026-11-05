@@ -1020,7 +1020,7 @@ impl App {
                     }
                     Err(err) => {
                         let mut browse = Browse::start(None);
-                        browse.error = Some(format!("{name}: {err}"));
+                        browse.error = Some(connect_error(&name, &err));
                         Cast::Browsing(browse)
                     }
                 });
@@ -1057,7 +1057,7 @@ impl App {
                     }
                     Err(err) => {
                         let mut browse = Browse::start(None);
-                        browse.error = Some(format!("{name}: {err}"));
+                        browse.error = Some(connect_error(&name, &err));
                         self.cast = Some(Cast::Browsing(browse));
                     }
                 }
@@ -1166,5 +1166,15 @@ fn remove_file(path: &Path) -> std::io::Result<()> {
             }
             result => return result,
         }
+    }
+}
+
+/// Why a connection failed, with a hint when the device can't be reached.
+fn connect_error(name: &str, err: &thigh_high_cast::client::Error) -> String {
+    match err {
+        thigh_high_cast::client::Error::Io(_) => format!(
+            "{name}: can't reach it ({err}). On a public or school Wi-Fi, devices are often isolated from each other: try a phone hotspot"
+        ),
+        _ => format!("{name}: {err}"),
     }
 }

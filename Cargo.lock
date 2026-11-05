@@ -3047,6 +3047,7 @@ dependencies = [
 name = "thigh-high-cast"
 version = "0.9.10"
 dependencies = [
+ "if-addrs",
  "mdns-sd",
  "rcgen",
  "ring",

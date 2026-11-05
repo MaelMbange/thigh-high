@@ -14,7 +14,7 @@ use crate::identity::{self, KnownBroadcasters};
 use crate::pairing;
 use crate::wire::{self, Message, PROTOCOL, Radio, Reject, TrackInfo};
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// The broadcaster sends something at least every 2 s.
 const READ_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -81,6 +81,26 @@ pub enum Connected {
     Ready(Session),
     /// The broadcaster asks for its code: call [`Pending::pair`].
     NeedsCode(Pending),
+}
+
+/// [`connect`] to the first of these addresses that answers: a device
+/// announces each of its networks (Wi-Fi, but also VPN or virtual
+/// adapters), and only some of them can be reached from here.
+pub fn connect_any(
+    dir: &Path,
+    addrs: &[SocketAddr],
+    name: &str,
+    channel: u32,
+) -> Result<Connected, Error> {
+    let mut last = Error::Io(io::Error::new(io::ErrorKind::NotFound, "no address"));
+    for &addr in addrs {
+        match connect(dir, addr, name, channel) {
+            // Unreachable there: try the next one.
+            Err(Error::Io(err)) => last = Error::Io(err),
+            other => return other,
+        }
+    }
+    Err(last)
 }
 
 /// Connects to a broadcaster, to hear `channel` ([`crate::wire::LIVE`] or

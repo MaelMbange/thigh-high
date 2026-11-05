@@ -532,8 +532,13 @@ class CastController(
     @Suppress("DEPRECATION")
     private fun resolved(info: NsdServiceInfo) {
         if (discovery == null) return
-        val ipv4 = if (Build.VERSION.SDK_INT >= 34) info.hostAddresses.firstOrNull { it is Inet4Address } else null
-        val host = (ipv4 ?: info.host)?.hostAddress ?: return
+        // Every IPv4 address it announced (Wi-Fi, but also VPN or virtual
+        // adapters), those on this phone's network first: tried in turn.
+        val all = if (Build.VERSION.SDK_INT >= 34) info.hostAddresses.filterIsInstance<Inet4Address>() else emptyList()
+        val local = localNetworks()
+        val ordered = all.sortedBy { ip -> if (local.any { it.sameNetwork(ip) }) 0 else 1 }
+        val host = ordered.mapNotNull { it.hostAddress }.ifEmpty { listOfNotNull(info.host?.hostAddress) }
+            .joinToString(",").ifEmpty { return }
         fun attr(key: String) = info.attributes[key]?.toString(Charsets.UTF_8)
         found[info.serviceName] = Found(
             key = info.serviceName,
@@ -545,6 +550,26 @@ class CastController(
             compatible = attr("v") == CastNative.PROTOCOL,
         )
         publishFound()
+    }
+
+    /** This phone's IPv4 addresses with their prefix, on the network in use. */
+    private fun localNetworks(): List<android.net.LinkAddress> {
+        val connectivity = app.getSystemService(android.net.ConnectivityManager::class.java) ?: return emptyList()
+        val links = connectivity.getLinkProperties(connectivity.activeNetwork) ?: return emptyList()
+        return links.linkAddresses.filter { it.address is Inet4Address }
+    }
+
+    private fun android.net.LinkAddress.sameNetwork(other: Inet4Address): Boolean {
+        val mine = address.address
+        val theirs = other.address
+        var bits = prefixLength
+        for (i in mine.indices) {
+            if (bits <= 0) return true
+            val mask = if (bits >= 8) 0xff else (0xff shl (8 - bits)) and 0xff
+            if ((mine[i].toInt() and mask) != (theirs[i].toInt() and mask)) return false
+            bits -= 8
+        }
+        return true
     }
 
     private fun publishFound() {
