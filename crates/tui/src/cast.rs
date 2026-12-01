@@ -427,6 +427,9 @@ fn receive(
                 live,
                 radios,
             }) => send(CastEvent::Channels(number, current, live, radios)),
+            // A jam heard from the terminal: the music plays, the pool is
+            // only edited from the phone app.
+            Ok(Event::Pool { .. }) => {}
             Ok(Event::Ended) => {
                 send(CastEvent::Ended(number, None));
                 return;

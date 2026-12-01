@@ -7,10 +7,18 @@
 use std::io::{self, Read, Write};
 
 /// Bumped when the messages change in a way older apps can't read.
-pub const PROTOCOL: u16 = 3;
+pub const PROTOCOL: u16 = 4;
 
 /// The channel of what the broadcaster itself plays; radios have other ids.
 pub const LIVE: u32 = 0;
+
+/// The channel a jam guest asks for in [`Message::Hello`] to add or take
+/// tracks off the shared pool (a second connection, next to the one it
+/// listens on): requests and replies, no audio.
+pub const JAM_CONTROL: u32 = u32::MAX;
+
+/// Largest piece of a file sent at once to the jam's host.
+pub const JAM_CHUNK: usize = 512 * 1024;
 
 /// Larger messages are refused (a cover is resized well below this).
 const MAX_MESSAGE: usize = 2 * 1024 * 1024;
@@ -76,6 +84,48 @@ pub enum Message {
         live: u32,
         radios: Vec<Radio>,
     },
+
+    // Jam guest → host, on a [`JAM_CONTROL`] connection.
+    /// Adds a track of `size` bytes to the pool; its file follows in [`Message::JamChunk`]s.
+    JamAdd {
+        title: String,
+        artist: String,
+        album: String,
+        duration_ms: u64,
+        size: u64,
+        cover: Option<Vec<u8>>,
+    },
+    JamChunk {
+        entry: u32,
+        last: bool,
+        bytes: Vec<u8>,
+    },
+    JamRemove(u32),
+    // Host → jam guest: the answer to [`Message::JamAdd`] (the new entry),
+    // to the last chunk and to [`Message::JamRemove`].
+    JamReply {
+        entry: u32,
+        ok: bool,
+    },
+    /// Host → listeners: the shared pool, in playing order, and the entry
+    /// playing now (0 for none). Sent on every change.
+    Pool {
+        now: u32,
+        entries: Vec<PoolEntry>,
+    },
+}
+
+/// A track of a jam's shared pool, as everyone sees it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PoolEntry {
+    pub id: u32,
+    pub title: String,
+    pub artist: String,
+    pub duration_ms: u64,
+    /// The device that added it.
+    pub added_by: String,
+    /// False while its file is still being sent to the host.
+    pub ready: bool,
 }
 
 /// A radio: one of the broadcaster's playlists, played on its own.
@@ -209,6 +259,11 @@ impl Message {
             Message::State { .. } => 22,
             Message::Bye => 23,
             Message::Channels { .. } => 24,
+            Message::JamAdd { .. } => 30,
+            Message::JamChunk { .. } => 31,
+            Message::JamRemove(_) => 32,
+            Message::JamReply { .. } => 33,
+            Message::Pool { .. } => 34,
         }
     }
 
@@ -275,6 +330,43 @@ impl Message {
                     o.u32(radio.id);
                     o.str(&radio.name);
                     o.u32(radio.listeners);
+                }
+            }
+            Message::JamAdd {
+                title,
+                artist,
+                album,
+                duration_ms,
+                size,
+                cover,
+            } => {
+                o.str(title);
+                o.str(artist);
+                o.str(album);
+                o.u64(*duration_ms);
+                o.u64(*size);
+                o.opt_bytes(cover.as_deref());
+            }
+            Message::JamChunk { entry, last, bytes } => {
+                o.u32(*entry);
+                o.u8(*last as u8);
+                o.bytes(bytes);
+            }
+            Message::JamRemove(entry) => o.u32(*entry),
+            Message::JamReply { entry, ok } => {
+                o.u32(*entry);
+                o.u8(*ok as u8);
+            }
+            Message::Pool { now, entries } => {
+                o.u32(*now);
+                o.u32(entries.len() as u32);
+                for e in entries {
+                    o.u32(e.id);
+                    o.str(&e.title);
+                    o.str(&e.artist);
+                    o.u64(e.duration_ms);
+                    o.str(&e.added_by);
+                    o.u8(e.ready as u8);
                 }
             }
         }
@@ -359,6 +451,40 @@ impl Message {
                     radios,
                 }
             }
+            30 => Message::JamAdd {
+                title: i.str()?,
+                artist: i.str()?,
+                album: i.str()?,
+                duration_ms: i.u64()?,
+                size: i.u64()?,
+                cover: i.opt_bytes()?,
+            },
+            31 => Message::JamChunk {
+                entry: i.u32()?,
+                last: i.u8()? != 0,
+                bytes: i.bytes()?,
+            },
+            32 => Message::JamRemove(i.u32()?),
+            33 => Message::JamReply {
+                entry: i.u32()?,
+                ok: i.u8()? != 0,
+            },
+            34 => {
+                let now = i.u32()?;
+                let count = i.u32()? as usize;
+                let mut entries = Vec::with_capacity(count.min(256));
+                for _ in 0..count {
+                    entries.push(PoolEntry {
+                        id: i.u32()?,
+                        title: i.str()?,
+                        artist: i.str()?,
+                        duration_ms: i.u64()?,
+                        added_by: i.str()?,
+                        ready: i.u8()? != 0,
+                    });
+                }
+                Message::Pool { now, entries }
+            }
             _ => return Err(invalid("unknown message")),
         };
         Ok(message)
@@ -427,6 +553,35 @@ mod tests {
             },
             Message::Rejected(Reject::WrongCode),
             Message::Bye,
+            Message::JamAdd {
+                title: "Été".into(),
+                artist: "A".into(),
+                album: String::new(),
+                duration_ms: 5,
+                size: 1234,
+                cover: None,
+            },
+            Message::JamChunk {
+                entry: 3,
+                last: true,
+                bytes: vec![9, 8, 7],
+            },
+            Message::JamRemove(3),
+            Message::JamReply {
+                entry: 3,
+                ok: false,
+            },
+            Message::Pool {
+                now: 2,
+                entries: vec![PoolEntry {
+                    id: 2,
+                    title: "T".into(),
+                    artist: "A".into(),
+                    duration_ms: 1,
+                    added_by: "Pixel".into(),
+                    ready: true,
+                }],
+            },
         ];
         for message in messages {
             let bytes = message.encode();

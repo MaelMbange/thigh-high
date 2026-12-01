@@ -17,8 +17,9 @@ use std::time::Duration;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
 use crate::identity::{Identity, Paired, TrustedListeners, paired_id};
+use crate::jam::{Jam, JamItem};
 use crate::pairing;
-use crate::wire::{self, LIVE, Message, PROTOCOL, Radio, Reject, TrackInfo};
+use crate::wire::{self, JAM_CONTROL, LIVE, Message, PROTOCOL, Radio, Reject, TrackInfo};
 
 /// Listeners at once, so a crowded network can't drain the broadcaster.
 pub const MAX_LISTENERS: usize = 8;
@@ -33,6 +34,8 @@ const CODE_TIMEOUT: Duration = Duration::from_secs(180);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// With nothing to send (paused), a state message keeps the line alive.
 const KEEPALIVE: Duration = Duration::from_secs(2);
+/// A jam guest's control connection may stay quiet this long between requests.
+const CONTROL_IDLE: Duration = Duration::from_secs(30 * 60);
 /// Radios on offer at most (each one plays on its own when listened to).
 pub const MAX_RADIOS: usize = 32;
 
@@ -72,6 +75,10 @@ struct Shared {
     /// The radios in the order they are offered.
     radios: Mutex<Vec<Radio>>,
     stopped: AtomicBool,
+    /// Set while this broadcast is a jam: the shared pool.
+    jam: Mutex<Option<Jam>>,
+    /// Jam guests' control connections, closed when the broadcast stops.
+    controls: Mutex<HashMap<u64, TcpStream>>,
 }
 
 pub struct Server {
@@ -102,6 +109,8 @@ impl Server {
             channels: Mutex::new(HashMap::from([(LIVE, Channel::default())])),
             radios: Mutex::new(Vec::new()),
             stopped: AtomicBool::new(false),
+            jam: Mutex::new(None),
+            controls: Mutex::new(HashMap::new()),
         });
         let accepting = shared.clone();
         thread::Builder::new()
@@ -357,9 +366,90 @@ impl Server {
         self.shared.send(channel, Arc::new(frame.encode()));
     }
 
+    // ----------------------------------------------------------------- Jam
+
+    /// Makes this broadcast a jam: listeners see a shared pool and may add
+    /// to it. Guests' files are kept in `dir` (emptied now and at the end).
+    pub fn start_jam(&self, dir: &Path) -> io::Result<()> {
+        *self.shared.jam.lock().unwrap() = Some(Jam::new(dir)?);
+        self.shared.announce_pool();
+        Ok(())
+    }
+
+    pub fn is_jam(&self) -> bool {
+        self.shared.jam.lock().unwrap().is_some()
+    }
+
+    /// Adds one of the host's tracks, found again by `key`. None when the
+    /// pool is full (or this is no jam).
+    pub fn jam_add_local(
+        &self,
+        title: &str,
+        artist: &str,
+        album: &str,
+        duration_ms: u64,
+        key: String,
+    ) -> Option<u32> {
+        let id = self.shared.jam.lock().unwrap().as_mut()?.add_local(
+            title,
+            artist,
+            album,
+            duration_ms,
+            key,
+            &self.shared.name,
+        )?;
+        self.shared.announce_pool();
+        Some(id)
+    }
+
+    /// Takes a track off the pool (also when it has played); its file goes.
+    pub fn jam_remove(&self, id: u32) -> bool {
+        let removed = self
+            .shared
+            .jam
+            .lock()
+            .unwrap()
+            .as_mut()
+            .is_some_and(|jam| jam.remove(id));
+        if removed {
+            self.shared.announce_pool();
+        }
+        removed
+    }
+
+    /// The track now playing (0 for none), shown to everyone.
+    pub fn jam_set_now(&self, id: u32) {
+        if let Some(jam) = self.shared.jam.lock().unwrap().as_mut() {
+            jam.set_now(id);
+        }
+        self.shared.announce_pool();
+    }
+
+    /// The pool in playing order, with where to read each track.
+    pub fn jam_items(&self) -> Vec<JamItem> {
+        self.shared
+            .jam
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(Jam::items)
+            .unwrap_or_default()
+    }
+
+    /// The cover a guest sent with its track.
+    pub fn jam_cover(&self, id: u32) -> Option<Vec<u8>> {
+        self.shared.jam.lock().unwrap().as_ref()?.cover(id)
+    }
+
     /// Ends the broadcast: listeners are told and disconnected.
     pub fn stop(&self) {
         self.shared.stopped.store(true, Ordering::Relaxed);
+        for (_, control) in self.shared.controls.lock().unwrap().drain() {
+            let _ = control.shutdown(std::net::Shutdown::Both);
+        }
+        if let Some(mut jam) = self.shared.jam.lock().unwrap().take() {
+            jam.clear();
+        }
         // Dropping the queues ends each listener's thread, which says goodbye.
         self.shared.listeners.lock().unwrap().clear();
     }
@@ -419,6 +509,24 @@ fn channel_state(channel: &Channel) -> Message {
 }
 
 impl Shared {
+    /// The pool as sent to listeners, while this is a jam.
+    fn pool_frame(&self) -> Option<Frame> {
+        let jam = self.jam.lock().unwrap();
+        let (now, entries) = jam.as_ref()?.pool();
+        Some(Arc::new(Message::Pool { now, entries }.encode()))
+    }
+
+    /// Tells every listener the pool, after a change.
+    fn announce_pool(&self) {
+        let Some(frame) = self.pool_frame() else {
+            return;
+        };
+        let listeners = self.listeners.lock().unwrap();
+        for listener in listeners.iter() {
+            let _ = listener.queue.try_send(frame.clone());
+        }
+    }
+
     /// Tells every listener but `except` the channels and how many hear
     /// each, after someone came, left or switched.
     fn announce_channels(&self, except: Option<u64>) {
@@ -526,6 +634,10 @@ fn serve(shared: &Shared, stream: TcpStream) -> io::Result<()> {
     if protocol != PROTOCOL {
         return reject(&mut tls, Reject::Protocol);
     }
+    // Adding to the pool only makes sense in a jam.
+    if channel == JAM_CONTROL && shared.jam.lock().unwrap().is_none() {
+        return reject(&mut tls, Reject::Protocol);
+    }
     if shared.listeners.lock().unwrap().len() >= MAX_LISTENERS {
         return reject(&mut tls, Reject::Full);
     }
@@ -555,6 +667,9 @@ fn serve(shared: &Shared, stream: TcpStream) -> io::Result<()> {
     )?;
     if shared.stopped.load(Ordering::Relaxed) {
         return wire::write(&mut tls, &Message::Bye);
+    }
+    if channel == JAM_CONTROL {
+        return jam_control(shared, &mut tls, &name);
     }
 
     let (queue, frames) = mpsc::sync_channel(QUEUE);
@@ -592,6 +707,13 @@ fn serve(shared: &Shared, stream: TcpStream) -> io::Result<()> {
         )
     };
     shared.announce_channels(Some(id));
+    // A jam guest sees the pool at once.
+    if let Some(frame) = shared.pool_frame() {
+        let listeners = shared.listeners.lock().unwrap();
+        if let Some(listener) = listeners.iter().find(|l| l.id == id) {
+            let _ = listener.queue.try_send(frame);
+        }
+    }
     let result = stream_to(shared, &mut tls, frames, first);
     shared.listeners.lock().unwrap().retain(|l| l.id != id);
     if !shared.stopped.load(Ordering::Relaxed) {
@@ -601,6 +723,151 @@ fn serve(shared: &Shared, stream: TcpStream) -> io::Result<()> {
     tls.conn.send_close_notify();
     let _ = tls.flush();
     result
+}
+
+/// A jam guest's requests: add a track (and send its file), take one off.
+/// Each gets a [`Message::JamReply`]; the pool then goes to every listener.
+fn jam_control(shared: &Shared, tls: &mut Tls, name: &str) -> io::Result<()> {
+    if shared.jam.lock().unwrap().is_none() {
+        return reject(tls, Reject::Protocol);
+    }
+    let id = shared.next_id.fetch_add(1, Ordering::Relaxed);
+    {
+        let mut controls = shared.controls.lock().unwrap();
+        if controls.len() >= MAX_LISTENERS {
+            drop(controls);
+            return reject(tls, Reject::Full);
+        }
+        controls.insert(id, tls.sock.try_clone()?);
+    }
+    tls.sock.set_read_timeout(Some(CONTROL_IDLE))?;
+    let result = serve_jam_requests(shared, tls, name, id);
+    shared.controls.lock().unwrap().remove(&id);
+    let dropped = shared
+        .jam
+        .lock()
+        .unwrap()
+        .as_mut()
+        .is_some_and(|jam| jam.drop_unfinished(id));
+    if dropped {
+        shared.announce_pool();
+    }
+    tls.conn.send_close_notify();
+    let _ = tls.flush();
+    result
+}
+
+fn serve_jam_requests(shared: &Shared, tls: &mut Tls, name: &str, id: u64) -> io::Result<()> {
+    // The file being received now, and whether its chunks are welcome.
+    let mut upload: Option<(u32, std::fs::File, bool)> = None;
+    loop {
+        let message = wire::read(tls)?;
+        if shared.stopped.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        match message {
+            Message::JamAdd {
+                title,
+                artist,
+                album,
+                duration_ms,
+                size,
+                cover,
+            } => {
+                let added = shared.jam.lock().unwrap().as_mut().and_then(|jam| {
+                    jam.add_upload(&title, &artist, &album, duration_ms, size, cover, name, id)
+                });
+                let reply = match added.map(|(entry, path)| (entry, std::fs::File::create(path))) {
+                    Some((entry, Ok(file))) => {
+                        upload = Some((entry, file, true));
+                        shared.announce_pool();
+                        Message::JamReply { entry, ok: true }
+                    }
+                    Some((entry, Err(_))) => {
+                        if let Some(jam) = shared.jam.lock().unwrap().as_mut() {
+                            jam.remove(entry);
+                        }
+                        Message::JamReply {
+                            entry: 0,
+                            ok: false,
+                        }
+                    }
+                    None => Message::JamReply {
+                        entry: 0,
+                        ok: false,
+                    },
+                };
+                wire::write(tls, &reply)?;
+            }
+            Message::JamChunk { entry, last, bytes } => {
+                let mut ok = false;
+                let mine = upload
+                    .as_ref()
+                    .is_some_and(|(current, _, _)| *current == entry);
+                if let Some((current, file, welcome)) = upload.as_mut()
+                    && *current == entry
+                {
+                    if *welcome {
+                        let counted = shared
+                            .jam
+                            .lock()
+                            .unwrap()
+                            .as_mut()
+                            .is_some_and(|jam| jam.received(entry, id, bytes.len() as u64));
+                        *welcome = counted && file.write_all(&bytes).is_ok();
+                    }
+                    ok = *welcome;
+                }
+                if last {
+                    let finished = ok
+                        && upload
+                            .take()
+                            .is_some_and(|(_, mut file, _)| file.flush().is_ok())
+                        && shared
+                            .jam
+                            .lock()
+                            .unwrap()
+                            .as_mut()
+                            .is_some_and(|jam| jam.finish(entry, id));
+                    if !finished
+                        && mine
+                        && let Some(jam) = shared.jam.lock().unwrap().as_mut()
+                    {
+                        jam.remove(entry);
+                    }
+                    if mine {
+                        upload = None;
+                    }
+                    shared.announce_pool();
+                    wire::write(
+                        tls,
+                        &Message::JamReply {
+                            entry,
+                            ok: finished,
+                        },
+                    )?;
+                }
+            }
+            Message::JamRemove(entry) => {
+                let ok = shared
+                    .jam
+                    .lock()
+                    .unwrap()
+                    .as_mut()
+                    .is_some_and(|jam| jam.remove(entry));
+                if ok {
+                    shared.announce_pool();
+                }
+                wire::write(tls, &Message::JamReply { entry, ok })?;
+            }
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "not a jam request",
+                ));
+            }
+        }
+    }
 }
 
 /// Runs the code exchange. Ok(false) when the code was wrong.

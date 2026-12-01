@@ -12,7 +12,9 @@ use rustls::{ClientConnection, StreamOwned};
 
 use crate::identity::{self, KnownBroadcasters};
 use crate::pairing;
-use crate::wire::{self, Message, PROTOCOL, Radio, Reject, TrackInfo};
+use crate::wire::{
+    self, JAM_CHUNK, JAM_CONTROL, Message, PROTOCOL, PoolEntry, Radio, Reject, TrackInfo,
+};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// The broadcaster sends something at least every 2 s.
@@ -28,6 +30,10 @@ pub enum Error {
     Full,
     /// Not the same version of thigh-high, or not thigh-high at all.
     Protocol,
+    /// The jam's host asks for its code again (it forgot this device).
+    NeedsCode,
+    /// The jam's host refused: pool full, file too large or taken off.
+    Refused,
 }
 
 impl Error {
@@ -39,6 +45,8 @@ impl Error {
             Error::CodeChanged => "code_changed",
             Error::Full => "full",
             Error::Protocol => "protocol",
+            Error::NeedsCode => "needs_code",
+            Error::Refused => "refused",
         }
     }
 }
@@ -51,6 +59,8 @@ impl fmt::Display for Error {
             Error::CodeChanged => write!(f, "too many wrong codes, a new code is shown"),
             Error::Full => write!(f, "the broadcaster has too many listeners"),
             Error::Protocol => write!(f, "this device runs another version of thigh-high"),
+            Error::NeedsCode => write!(f, "the host asks for its code again"),
+            Error::Refused => write!(f, "the host refused"),
         }
     }
 }
@@ -232,6 +242,12 @@ pub enum Event {
         live: u32,
         radios: Vec<Radio>,
     },
+    /// A jam's shared pool, in playing order, and the entry playing (0 for
+    /// none): sent first, then on every change.
+    Pool {
+        now: u32,
+        entries: Vec<PoolEntry>,
+    },
     /// The broadcast ended.
     Ended,
 }
@@ -283,6 +299,7 @@ impl Session {
                 live,
                 radios,
             },
+            Message::Pool { now, entries } => Event::Pool { now, entries },
             Message::Bye => Event::Ended,
             _ => return Err(Error::Protocol),
         })
@@ -299,5 +316,94 @@ pub struct Closer(TcpStream);
 impl Closer {
     pub fn close(&self) {
         let _ = self.0.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+/// A jam guest's second connection to the host, to add tracks to the pool
+/// or take them off. The pool itself arrives on the listening [`Session`].
+pub struct JamControl {
+    tls: Tls,
+}
+
+impl JamControl {
+    /// Connects to the jam's host (one of `addrs`), already paired or open:
+    /// [`Error::NeedsCode`] otherwise.
+    pub fn connect(dir: &Path, addrs: &[SocketAddr], name: &str) -> Result<Self, Error> {
+        match connect_any(dir, addrs, name, JAM_CONTROL)? {
+            Connected::Ready(session) => Ok(Self { tls: session.tls }),
+            Connected::NeedsCode(_) => Err(Error::NeedsCode),
+        }
+    }
+
+    fn reply(&mut self) -> Result<u32, Error> {
+        match wire::read(&mut self.tls)? {
+            Message::JamReply { entry, ok: true } => Ok(entry),
+            Message::JamReply { ok: false, .. } => Err(Error::Refused),
+            Message::Rejected(why) => Err(why.into()),
+            _ => Err(Error::Protocol),
+        }
+    }
+
+    /// Adds a track whose file has `size` bytes, then sends the file from
+    /// `file`, calling `progress` with the bytes sent. Returns its entry.
+    pub fn add(
+        &mut self,
+        track: &TrackInfo,
+        size: u64,
+        file: &mut impl io::Read,
+        mut progress: impl FnMut(u64),
+    ) -> Result<u32, Error> {
+        wire::write(
+            &mut self.tls,
+            &Message::JamAdd {
+                title: track.title.clone(),
+                artist: track.artist.clone(),
+                album: track.album.clone(),
+                duration_ms: track.duration_ms,
+                size,
+                cover: track.cover.clone(),
+            },
+        )?;
+        let entry = self.reply()?;
+        let mut sent = 0u64;
+        let mut buffer = vec![0u8; JAM_CHUNK];
+        loop {
+            // Fills the chunk, so the last one is known by its size.
+            let mut filled = 0;
+            while filled < buffer.len() {
+                let n = file.read(&mut buffer[filled..])?;
+                if n == 0 {
+                    break;
+                }
+                filled += n;
+            }
+            sent += filled as u64;
+            let last = filled < buffer.len() || sent >= size;
+            wire::write(
+                &mut self.tls,
+                &Message::JamChunk {
+                    entry,
+                    last,
+                    bytes: buffer[..filled].to_vec(),
+                },
+            )?;
+            progress(sent);
+            if last {
+                break;
+            }
+        }
+        self.reply()?;
+        Ok(entry)
+    }
+
+    /// Takes a track off the pool (the one playing is skipped).
+    pub fn remove(&mut self, entry: u32) -> Result<(), Error> {
+        wire::write(&mut self.tls, &Message::JamRemove(entry))?;
+        self.reply().map(|_| ())
+    }
+
+    /// Lets another thread give up while a file is being sent.
+    pub fn closer(&self) -> io::Result<Closer> {
+        Ok(Closer(self.tls.sock.try_clone()?))
     }
 }

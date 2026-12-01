@@ -10,8 +10,8 @@ use std::sync::Mutex;
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JObject, JShortArray, JString};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jbyteArray, jint, jintArray, jlong, jstring};
-use thigh_high_cast::client::{self, Closer, Connected, Event, Pending, Session};
-use thigh_high_cast::{Radio, Server, TrackInfo};
+use thigh_high_cast::client::{self, Closer, Connected, Event, JamControl, Pending, Session};
+use thigh_high_cast::{JamSource, PoolEntry, Radio, Server, TrackInfo};
 
 fn throw(env: &mut JNIEnv, message: impl AsRef<str>) {
     let _ = env.throw_new("java/lang/RuntimeException", message.as_ref());
@@ -354,6 +354,9 @@ struct Received {
     channel: u32,
     live: u32,
     radios: Vec<Radio>,
+    /// A jam's pool and the entry playing.
+    pool_now: u32,
+    pool: Vec<PoolEntry>,
 }
 
 struct Client {
@@ -504,6 +507,7 @@ pub const TRACK: jint = -2;
 pub const STATE: jint = -3;
 pub const FAILED: jint = -4;
 pub const CHANNELS: jint = -5;
+pub const POOL: jint = -6;
 
 /// Waits for the next message. Returns the number of 16-bit stereo samples
 /// written to `out`, or one of ENDED, TRACK, STATE, FAILED, CHANNELS.
@@ -558,6 +562,11 @@ pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_clien
                 received.live = live;
                 received.radios = radios;
                 CHANNELS
+            }
+            Ok(Event::Pool { now, entries }) => {
+                received.pool_now = now;
+                received.pool = entries;
+                POOL
             }
             Ok(Event::Ended) => {
                 *slot = Slot::Closed;
@@ -722,5 +731,309 @@ pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_clien
 ) {
     if handle != 0 {
         drop(unsafe { Box::from_raw(handle as *mut Client) });
+    }
+}
+
+fn tabless(text: &str) -> String {
+    text.replace(['\t', '\n', '\r'], " ")
+}
+
+/// A jam's pool as heard: the entry playing on the first line, then one
+/// entry per line: id, ready (1/0), duration in ms, added by, title,
+/// artist, tab apart.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_clientPool<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+) -> jstring {
+    let text = {
+        let received = unsafe { client(handle) }.received.lock().unwrap();
+        let mut text = received.pool_now.to_string();
+        for e in &received.pool {
+            text.push('\n');
+            text.push_str(&format!(
+                "{}\t{}\t{}\t{}\t{}\t{}",
+                e.id,
+                e.ready as u8,
+                e.duration_ms,
+                tabless(&e.added_by),
+                tabless(&e.title),
+                tabless(&e.artist)
+            ));
+        }
+        text
+    };
+    new_string(&mut env, &text)
+}
+
+// --------------------------------------------------------------------- Jam
+
+/// Makes the broadcast a jam; guests' files go to `dir`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_serverStartJam<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+    dir: JString<'l>,
+) {
+    let result = string(&mut env, &dir).and_then(|dir| {
+        unsafe { server(handle) }
+            .start_jam(&PathBuf::from(dir))
+            .map_err(|e| e.to_string())
+    });
+    if let Err(message) = result {
+        throw(&mut env, message);
+    }
+}
+
+/// Adds one of the host's tracks; returns its entry, or 0 when the pool is full.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_serverJamAddLocal<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+    title: JString<'l>,
+    artist: JString<'l>,
+    album: JString<'l>,
+    duration_ms: jlong,
+    key: JString<'l>,
+) -> jint {
+    let result = (|| -> Result<Option<u32>, String> {
+        let title = string(&mut env, &title)?;
+        let artist = optional_string(&mut env, &artist)?.unwrap_or_default();
+        let album = optional_string(&mut env, &album)?.unwrap_or_default();
+        let key = string(&mut env, &key)?;
+        Ok(unsafe { server(handle) }.jam_add_local(
+            &title,
+            &artist,
+            &album,
+            duration_ms.max(0) as u64,
+            key,
+        ))
+    })();
+    match result {
+        Ok(id) => id.unwrap_or(0) as jint,
+        Err(message) => {
+            throw(&mut env, message);
+            0
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_serverJamRemove(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    id: jint,
+) -> jboolean {
+    if unsafe { server(handle) }.jam_remove(id as u32) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_serverJamSetNow(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    id: jint,
+) {
+    unsafe { server(handle) }.jam_set_now(id as u32);
+}
+
+/// The pool, one entry per line: id, ready (1/0), duration in ms, "L" and
+/// the key of a host's track or "F" and the path of a guest's file, added
+/// by, title, artist, album, tab apart.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_serverJamItems<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+) -> jstring {
+    let lines: Vec<String> = unsafe { server(handle) }
+        .jam_items()
+        .into_iter()
+        .map(|item| {
+            let (kind, source) = match &item.source {
+                JamSource::Local(key) => ("L", key.clone()),
+                JamSource::File(path) => ("F", path.to_string_lossy().into_owned()),
+            };
+            format!(
+                "{}\t{}\t{}\t{kind}\t{}\t{}\t{}\t{}\t{}",
+                item.id,
+                item.ready as u8,
+                item.duration_ms,
+                tabless(&source),
+                tabless(&item.added_by),
+                tabless(&item.title),
+                tabless(&item.artist),
+                tabless(&item.album)
+            )
+        })
+        .collect();
+    new_string(&mut env, &lines.join("\n"))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_serverJamCover<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+    id: jint,
+) -> jbyteArray {
+    let cover = unsafe { server(handle) }.jam_cover(id as u32);
+    new_bytes(&mut env, cover.as_deref())
+}
+
+struct Jam {
+    control: Mutex<Option<JamControl>>,
+    closer: Option<Closer>,
+}
+
+/// # Safety
+/// `handle` must come from `jamConnect` and not be freed yet.
+unsafe fn jam<'a>(handle: jlong) -> &'a Jam {
+    unsafe { &*(handle as *const Jam) }
+}
+
+/// A guest's control connection to a jam's host (blocking). Throws "kind|message".
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_jamConnect<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    dir: JString<'l>,
+    host: JString<'l>,
+    port: jint,
+    name: JString<'l>,
+) -> jlong {
+    let result = (|| -> Result<Jam, String> {
+        let dir = PathBuf::from(string(&mut env, &dir)?);
+        let addrs: Vec<SocketAddr> = string(&mut env, &host)?
+            .split(',')
+            .filter_map(|h| h.trim().parse::<IpAddr>().ok())
+            .map(|ip| SocketAddr::new(ip, port as u16))
+            .collect();
+        if addrs.is_empty() {
+            return Err("io|bad address".to_string());
+        }
+        let name = string(&mut env, &name)?;
+        let control = JamControl::connect(&dir, &addrs, &name).map_err(|e| error_text(&e))?;
+        let closer = control.closer().ok();
+        Ok(Jam {
+            control: Mutex::new(Some(control)),
+            closer,
+        })
+    })();
+    match result {
+        Ok(jam) => Box::into_raw(Box::new(jam)) as jlong,
+        Err(message) => {
+            throw(&mut env, message);
+            0
+        }
+    }
+}
+
+/// Adds a track and sends its file, read from `fd` (owned and closed here),
+/// `size` bytes long. Blocking; returns the entry. Throws "kind|message".
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_jamAdd<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+    title: JString<'l>,
+    artist: JString<'l>,
+    album: JString<'l>,
+    duration_ms: jlong,
+    cover: JByteArray<'l>,
+    fd: jint,
+    size: jlong,
+) -> jint {
+    // Owns the descriptor at once, so it is closed whatever happens.
+    #[cfg(unix)]
+    let mut file = {
+        use std::os::fd::FromRawFd;
+        unsafe { std::fs::File::from_raw_fd(fd) }
+    };
+    #[cfg(not(unix))]
+    let mut file: &[u8] = {
+        let _ = fd;
+        &[]
+    };
+    let result = (|| -> Result<u32, String> {
+        let cover = if cover.is_null() {
+            None
+        } else {
+            Some(env.convert_byte_array(&cover).map_err(|e| e.to_string())?)
+        };
+        let track = TrackInfo {
+            title: string(&mut env, &title)?,
+            artist: optional_string(&mut env, &artist)?.unwrap_or_default(),
+            album: optional_string(&mut env, &album)?.unwrap_or_default(),
+            duration_ms: duration_ms.max(0) as u64,
+            cover,
+            lyrics: None,
+        };
+        let jam = unsafe { jam(handle) };
+        let mut control = jam.control.lock().unwrap();
+        let control = control.as_mut().ok_or("io|closed")?;
+        control
+            .add(&track, size.max(0) as u64, &mut file, |_| {})
+            .map_err(|e| error_text(&e))
+    })();
+    match result {
+        Ok(entry) => entry as jint,
+        Err(message) => {
+            throw(&mut env, message);
+            0
+        }
+    }
+}
+
+/// Takes a track off the pool (blocking). Throws "kind|message".
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_jamRemove<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+    entry: jint,
+) {
+    let result = {
+        let jam = unsafe { jam(handle) };
+        let mut control = jam.control.lock().unwrap();
+        match control.as_mut() {
+            Some(control) => control.remove(entry as u32).map_err(|e| error_text(&e)),
+            None => Err("io|closed".to_string()),
+        }
+    };
+    if let Err(message) = result {
+        throw(&mut env, message);
+    }
+}
+
+/// Unblocks a request in progress, from any thread.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_jamClose(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    if let Some(closer) = unsafe { jam(handle) }.closer.as_ref() {
+        closer.close();
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_cast_CastNative_jamFree(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    if handle != 0 {
+        drop(unsafe { Box::from_raw(handle as *mut Jam) });
     }
 }
