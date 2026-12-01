@@ -76,6 +76,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Groups
+import io.github.maelmbange.thighhigh.library.Track
 
 /**
  * The broadcast screen: "Diffuser" makes this phone a radio for the
@@ -111,11 +113,43 @@ fun CastScreen(
     onSetRadio: (String, Boolean) -> Unit = { _, _ -> },
     /** Hears another channel of the device listened to. */
     onTune: (Int) -> Unit = {},
+    /** "Jam": a broadcast every listener can add tracks to. */
+    onJam: () -> Unit = {},
+    /** This phone's tracks, to add to a jam. */
+    library: List<Track> = emptyList(),
+    onJamAdd: (List<Track>) -> Unit = {},
+    onJamRemove: (Int) -> Unit = {},
+    onJamSkip: () -> Unit = {},
+    onJamPause: () -> Unit = {},
 ) {
     // Listening takes the whole screen: the player's, without its controls.
     if (ui is CastUi.Listening) {
+        val jam = ui.jam?.let { pool ->
+            JamControls(pool, ui.sending, library, host = false, paused = !ui.playing, onAdd = onJamAdd, onRemove = onJamRemove)
+        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Listening(ui, heardMs, onStopListening, onSwitchChannel, onTune, pulseSource)
+            Listening(ui, heardMs, onStopListening, onSwitchChannel, onTune, pulseSource, jam)
+        }
+        return
+    }
+    // Hosting a jam: its player, with the code and devices one tap away.
+    var jamSettings by rememberSaveable { mutableStateOf(false) }
+    if (ui is CastUi.Broadcasting && ui.jam && !jamSettings) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            LivePlayerScreen(
+                from = ui.name,
+                track = ui.jamTrack,
+                playing = !ui.jamPaused && ui.jamTrack != null,
+                positionMs = heardMs,
+                onStop = onStopBroadcast,
+                onSwitch = {},
+                pulseSource = pulseSource,
+                jam = JamControls(
+                    ui.pool, 0, library, host = true, paused = ui.jamPaused,
+                    onAdd = onJamAdd, onRemove = onJamRemove, onSkip = onJamSkip, onTogglePause = onJamPause,
+                    onSettings = { jamSettings = true },
+                ),
+            )
         }
         return
     }
@@ -155,9 +189,14 @@ fun CastScreen(
                 modifier = Modifier.fillMaxSize(),
             ) { state ->
                 when (state) {
-                    CastUi.Idle -> Choice(onBroadcast, onListen)
+                    CastUi.Idle -> Choice(onBroadcast, onListen, onJam)
                     is CastUi.ReadyToBroadcast, is CastUi.Broadcasting ->
-                        Broadcast(state, hasTrack, onSetOpen, onStartBroadcast, onForgetPaired, onForgetAllPaired, onStopBroadcast, radios, onSetRadio)
+                        Broadcast(
+                            state, hasTrack, onSetOpen,
+                            onStart = { jamSettings = false; onStartBroadcast() },
+                            onForgetPaired, onForgetAllPaired, onStopBroadcast, radios, onSetRadio,
+                            onBackToJam = { jamSettings = false },
+                        )
                     is CastUi.Browsing -> Browsing(state, onConnect, onBack)
                     is CastUi.Connecting -> Waiting(stringResource(R.string.cast_connecting, state.name), onCancel)
                     is CastUi.AskingCode -> AskCode(state, onSubmitCode, onCancel)
@@ -181,12 +220,14 @@ private fun noticeText(notice: CastNotice): String = stringResource(
         CastNotice.Lost -> R.string.cast_lost
         CastNotice.CantStart -> R.string.cast_cant_start
         CastNotice.NeedsCodeAgain -> R.string.cast_needs_code_again
+        CastNotice.JamRefused -> R.string.jam_refused
+        CastNotice.JamSendFailed -> R.string.jam_send_failed
     }
 )
 
 /** The two big buttons. */
 @Composable
-private fun Choice(onBroadcast: () -> Unit, onListen: () -> Unit) {
+private fun Choice(onBroadcast: () -> Unit, onListen: () -> Unit, onJam: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
@@ -194,6 +235,7 @@ private fun Choice(onBroadcast: () -> Unit, onListen: () -> Unit) {
         Text(stringResource(R.string.cast_intro), color = TextColors.info, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         BigButton(Icons.Default.Podcasts, stringResource(R.string.cast_broadcast), stringResource(R.string.cast_broadcast_hint), onBroadcast)
         BigButton(Icons.Default.Headphones, stringResource(R.string.cast_listen), stringResource(R.string.cast_listen_hint), onListen)
+        BigButton(Icons.Default.Groups, stringResource(R.string.jam), stringResource(R.string.jam_hint), onJam)
         Text(
             stringResource(R.string.cast_privacy),
             color = TextColors.info,
@@ -266,17 +308,22 @@ private fun Broadcast(
     onStop: () -> Unit,
     radios: List<RadioOption>,
     onSetRadio: (String, Boolean) -> Unit,
+    onBackToJam: () -> Unit = {},
 ) {
     val running = state as? CastUi.Broadcasting
     val name = running?.name ?: (state as CastUi.ReadyToBroadcast).name
     val open = running?.open ?: (state as CastUi.ReadyToBroadcast).open
+    val jam = running?.jam ?: (state as CastUi.ReadyToBroadcast).jam
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).animateContentSize(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(Icons.Default.Podcasts, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+            Icon(if (jam) Icons.Default.Groups else Icons.Default.Podcasts, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+            if (jam) {
+                Text(stringResource(R.string.jam_explain), color = TextColors.info, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+            }
             Text(
                 stringResource(if (running != null) R.string.cast_visible_as else R.string.cast_will_appear_as, name),
                 color = TextColors.title,
@@ -309,18 +356,23 @@ private fun Broadcast(
                     }
                 }
             }
-            if (!hasTrack) {
+            if (!hasTrack && !jam) {
                 Text(stringResource(R.string.cast_play_something), color = TextColors.info, textAlign = TextAlign.Center)
             }
-            RadioList(radios, running?.listeners, onSetRadio)
+            if (!jam) RadioList(radios, running?.listeners, onSetRadio)
             if (running != null) DeviceList(running.paired, running.listeners, onForgetPaired, onForgetAll)
         }
         if (running != null) {
-            Button(onClick = onStop, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.cast_stop_broadcast)) }
+            if (jam) {
+                Button(onClick = onBackToJam, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.jam_back)) }
+                OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.jam_stop)) }
+            } else {
+                Button(onClick = onStop, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.cast_stop_broadcast)) }
+            }
         } else {
             // No "Annuler" here: the back arrow leaves without broadcasting.
             Button(onClick = onStart, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("castStart")) {
-                Text(stringResource(R.string.cast_start_broadcast))
+                Text(stringResource(if (jam) R.string.jam_start else R.string.cast_start_broadcast))
             }
         }
     }
@@ -472,6 +524,8 @@ private fun Browsing(ui: CastUi.Browsing, onConnect: (Found) -> Unit, onBack: ()
                             stringResource(
                                 when {
                                     !device.compatible -> R.string.cast_device_other_version
+                                    device.jam && device.open -> R.string.cast_device_jam_open
+                                    device.jam -> R.string.cast_device_jam_code
                                     device.open -> R.string.cast_device_open
                                     else -> R.string.cast_device_code
                                 }
@@ -479,7 +533,7 @@ private fun Browsing(ui: CastUi.Browsing, onConnect: (Found) -> Unit, onBack: ()
                             color = TextColors.genre,
                         )
                     },
-                    leadingContent = { Icon(Icons.Default.Podcasts, null, tint = MaterialTheme.colorScheme.primary) },
+                    leadingContent = { Icon(if (device.jam) Icons.Default.Groups else Icons.Default.Podcasts, null, tint = MaterialTheme.colorScheme.primary) },
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
                     modifier = Modifier.clickable { onConnect(device) }.testTag("castDevice"),
                 )
@@ -538,6 +592,7 @@ private fun Listening(
     onSwitch: () -> Unit,
     onTune: (Int) -> Unit,
     pulseSource: PulseSource,
+    jam: JamControls? = null,
 ) {
     // What is heard here can't be captured in a screenshot or screen recording.
     val activity = LocalContext.current as? Activity
@@ -557,5 +612,6 @@ private fun Listening(
         channel = ui.tuning ?: ui.channel,
         liveListeners = ui.liveListeners,
         onTune = onTune,
+        jam = jam,
     )
 }

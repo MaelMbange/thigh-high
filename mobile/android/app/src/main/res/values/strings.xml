@@ -243,5 +243,26 @@
     <string name="cast_notif_broadcasting">Diffusion en cours</string>
     <string name="cast_notif_broadcasting_to">Diffusion en cours · %1$d à l\'écoute</string>
     <string name="cast_device_listening_radio">À l\'écoute de « %1$s »</string>
+    <string name="jam">Jam</string>
+    <string name="jam_hint">Un groupe : chacun ajoute ses morceaux à une file commune, jouée pour tous.</string>
+    <string name="jam_explain">Tu lances le jam et le fais jouer. Les autres le rejoignent avec « S\'abonner », puis ajoutent ou retirent des morceaux. Le fichier d\'un morceau ajouté est envoyé à ce téléphone le temps du jam, puis supprimé : rien n\'entre dans ta bibliothèque.</string>
+    <string name="jam_start">Lancer le jam</string>
+    <string name="jam_stop">Arrêter le jam</string>
+    <string name="jam_leave">Quitter le jam</string>
+    <string name="jam_back">Retour au jam</string>
+    <string name="jam_settings">Code et appareils</string>
+    <string name="jam_from">Jam de %1$s</string>
+    <string name="jam_pool_title">File du jam</string>
+    <string name="jam_pool_button">File (%1$d)</string>
+    <string name="jam_pool_empty">La file est vide : ajoute des morceaux.</string>
+    <string name="jam_add">Ajouter</string>
+    <string name="jam_remove">Retirer de la file</string>
+    <string name="jam_added_by">par %1$s</string>
+    <string name="jam_uploading">envoi…</string>
+    <string name="jam_sending">%1$d morceau(x) en cours d\'envoi</string>
+    <string name="jam_refused">L\'hôte a refusé : file pleine ou fichier trop gros.</string>
+    <string name="jam_send_failed">Impossible d\'envoyer au jam. Réessaie.</string>
+    <string name="cast_device_jam_open">jam · ouvert</string>
+    <string name="cast_device_jam_code">jam · avec code</string>
     <string name="cast_device_listening_radio_open">À l\'écoute de « %1$s » (ouvert)</string>
 </resources>

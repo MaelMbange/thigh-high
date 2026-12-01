@@ -377,7 +377,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         // Listeners hear the new track's title, cover and lyrics as it starts.
         viewModelScope.launch {
             combine(_cover, _tracks) { cover, tracks -> cover to tracks }.collect { (cover, tracks) ->
-                if (cast.ui.value !is io.github.maelmbange.thighhigh.cast.CastUi.Broadcasting) return@collect
+                val ui = cast.ui.value as? io.github.maelmbange.thighhigh.cast.CastUi.Broadcasting ?: return@collect
+                // A jam sends the pool's tracks, not what this player plays.
+                if (ui.jam) return@collect
                 val id = playback.value.currentId ?: return@collect
                 if (cover.trackId != id) return@collect
                 cast.setTrack(tracks?.firstOrNull { it.id == id }, cover.bitmap)
@@ -401,7 +403,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         // it is paused again rather than cutting the broadcast.
         viewModelScope.launch {
             playback.map { it.isPlaying }.distinctUntilChanged().collect { playing ->
-                if (playing && cast.isListening) controller?.pause()
+                if (playing && (cast.isListening || cast.jamPlaying)) controller?.pause()
             }
         }
         viewModelScope.launch {
@@ -717,6 +719,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** Our own music, picked here, takes over from a broadcast being heard. */
     private fun startLocal(c: Player) {
         if (cast.isListening) cast.stopListening()
+        // Hosting a jam: it waits while our own music plays.
+        cast.pauseJam()
         c.play()
     }
 

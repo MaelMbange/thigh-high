@@ -110,7 +110,9 @@ class MainActivity : ComponentActivity() {
             val cover by viewModel.cover.collectAsStateWithLifecycle()
             val cast by viewModel.cast.ui.collectAsStateWithLifecycle()
             // While listening to another device, its cover colors the app.
-            val dynamic = (cast as? io.github.maelmbange.thighhigh.cast.CastUi.Listening)?.track?.palette ?: cover.palette
+            val dynamic = (cast as? io.github.maelmbange.thighhigh.cast.CastUi.Listening)?.track?.palette
+                ?: (cast as? io.github.maelmbange.thighhigh.cast.CastUi.Broadcasting)?.jamTrack?.palette
+                ?: cover.palette
             // Settings can fix the colors of one chosen track instead.
             val themeFixed by viewModel.themeFixed.collectAsStateWithLifecycle()
             val themeTrack by viewModel.themeTrack.collectAsStateWithLifecycle()
@@ -583,6 +585,7 @@ class MainActivity : ComponentActivity() {
     ) {
         val cast = viewModel.cast
         val radios by cast.radioOptions.collectAsStateWithLifecycle()
+        val library = viewModel.tracks.collectAsStateWithLifecycle().value.orEmpty()
         AnimatedVisibility(
             visible = open,
             enter = slideInVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(200)),
@@ -628,6 +631,12 @@ class MainActivity : ComponentActivity() {
                 radios = radios,
                 onSetRadio = cast::setRadio,
                 onTune = { cast.clearNotice(); cast.tune(it) },
+                onJam = { cast.clearNotice(); cast.prepareJam() },
+                library = library,
+                onJamAdd = { cast.clearNotice(); cast.jamAdd(it) },
+                onJamRemove = cast::jamRemove,
+                onJamSkip = cast::jamSkip,
+                onJamPause = cast::jamTogglePause,
             )
         }
     }

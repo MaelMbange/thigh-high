@@ -63,6 +63,8 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -988,8 +990,12 @@ internal fun LivePlayerScreen(
     channel: Int = io.github.maelmbange.thighhigh.cast.CastNative.LIVE,
     liveListeners: Int = 0,
     onTune: (Int) -> Unit = {},
+    /** Set for a jam: its pool, and adding, taking off, skipping. */
+    jam: JamControls? = null,
 ) {
     val palette = LocalThemeLock.current ?: track?.palette ?: CoverPalette.Default
+    var poolOpen by rememberSaveable { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     val background = MaterialTheme.colorScheme.background
     var showCover by rememberSaveable { mutableStateOf(true) }
     val bass = rememberBassLevel(pulseSource)
@@ -1007,7 +1013,8 @@ internal fun LivePlayerScreen(
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(48.dp))
             Text(
-                stringResource(R.string.cast_live_from, from) + if (playing) "" else " · " + stringResource(R.string.cast_paused),
+                stringResource(if (jam != null) R.string.jam_from else R.string.cast_live_from, from) +
+                    if (playing || track == null) "" else " · " + stringResource(R.string.cast_paused),
                 Modifier.weight(1f).testTag("castLiveFrom"),
                 color = palette.primary,
                 style = MaterialTheme.typography.labelLarge,
@@ -1093,15 +1100,78 @@ internal fun LivePlayerScreen(
             )
         }
         Spacer(Modifier.height(8.dp))
+        if (jam != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton(onClick = { poolOpen = true }, modifier = Modifier.weight(1f).testTag("jamPool")) {
+                    Icon(Icons.AutoMirrored.Filled.QueueMusic, null)
+                    val waiting = jam.pool.entries.count { it.id != jam.pool.now }
+                    Text(stringResource(R.string.jam_pool_button, waiting), Modifier.padding(start = 6.dp))
+                }
+                IconButton(onClick = { picking = true }) {
+                    Icon(Icons.Default.Add, stringResource(R.string.jam_add))
+                }
+                if (jam.host) {
+                    IconButton(onClick = jam.onTogglePause) {
+                        if (jam.paused) Icon(Icons.Default.PlayArrow, stringResource(R.string.play))
+                        else Icon(Icons.Default.Pause, stringResource(R.string.pause))
+                    }
+                    IconButton(onClick = jam.onSkip, enabled = jam.pool.now != 0) {
+                        Icon(Icons.Default.SkipNext, stringResource(R.string.next))
+                    }
+                }
+            }
+        }
         Button(
             onClick = onStop,
             modifier = Modifier.fillMaxWidth().pulse(bass, 1f),
             colors = ButtonDefaults.buttonColors(containerColor = palette.tertiary, contentColor = Color.Black),
         ) {
-            Text(stringResource(R.string.cast_stop_listening))
+            Text(stringResource(when {
+                jam?.host == true -> R.string.jam_stop
+                jam != null -> R.string.jam_leave
+                else -> R.string.cast_stop_listening
+            }))
         }
-        OutlinedButton(onClick = onSwitch, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            Text(stringResource(R.string.cast_switch_channel), color = TextColors.title)
+        OutlinedButton(onClick = jam?.onSettings ?: onSwitch, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            Text(stringResource(if (jam?.onSettings != null) R.string.jam_settings else R.string.cast_switch_channel), color = TextColors.title)
         }
     }
+    if (jam != null && poolOpen) {
+        JamPoolSheet(
+            pool = jam.pool,
+            sending = jam.sending,
+            onAdd = { picking = true },
+            onRemove = { jam.onRemove(it.id) },
+            onDismiss = { poolOpen = false },
+        )
+    }
+    if (jam != null && picking) {
+        TrackPickerSheet(
+            library = jam.library,
+            already = emptySet(),
+            onAdd = { ids ->
+                picking = false
+                val byId = jam.library.associateBy { it.id }
+                jam.onAdd(ids.mapNotNull(byId::get))
+            },
+            onDismiss = { picking = false },
+        )
+    }
 }
+
+/** What a jam adds to the live player: its pool and how to change it. */
+class JamControls(
+    val pool: io.github.maelmbange.thighhigh.cast.JamPool,
+    /** Tracks of this phone still being sent. */
+    val sending: Int,
+    val library: List<Track>,
+    /** This phone hosts the jam: it can pause and skip. */
+    val host: Boolean,
+    val paused: Boolean,
+    val onAdd: (List<Track>) -> Unit,
+    val onRemove: (Int) -> Unit,
+    val onSkip: () -> Unit = {},
+    val onTogglePause: () -> Unit = {},
+    /** The host's code and devices; null for a guest. */
+    val onSettings: (() -> Unit)? = null,
+)

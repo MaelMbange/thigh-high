@@ -55,6 +55,7 @@ class CastScreenTest {
                 onStartBroadcast = { calls += "start" },
                 onCancelBroadcast = { calls += "cancelBroadcast" },
                 onListen = { calls += "listen" },
+                onJam = { calls += "jam" },
                 onSetOpen = { calls += "open:$it" },
                 onForgetPaired = { calls += "forget:$it" },
                 onForgetAllPaired = { calls += "forgetAll" },
@@ -104,11 +105,12 @@ class CastScreenTest {
     }
 
     @Test
-    fun twoButtons() {
+    fun threeButtons() {
         show()
         rule.onNodeWithText("Diffuser").performClick()
         rule.onNodeWithText("S'abonner").performClick()
-        assertEquals(listOf("broadcast", "listen"), calls)
+        rule.onNodeWithText("Jam").performClick()
+        assertEquals(listOf("broadcast", "listen", "jam"), calls)
     }
 
     @Test

@@ -39,6 +39,7 @@ import java.io.File
 import java.net.Inet4Address
 import java.nio.ByteBuffer
 import kotlin.math.min
+import kotlin.time.toDuration
 
 /** A broadcasting device seen on the network. */
 data class Found(
@@ -51,7 +52,23 @@ data class Found(
     val open: Boolean,
     /** Runs the same protocol version as this app. */
     val compatible: Boolean,
+    /** A jam: listeners can add tracks to its pool. */
+    val jam: Boolean = false,
 )
+
+/** A track of a jam's shared pool. */
+data class PoolTrack(
+    val id: Int,
+    val title: String,
+    val artist: String,
+    val durationMs: Long,
+    val addedBy: String,
+    /** False while its file is still being sent to the host. */
+    val ready: Boolean,
+)
+
+/** A jam's pool in playing order, and the entry playing (0 for none). */
+data class JamPool(val now: Int = 0, val entries: List<PoolTrack> = emptyList())
 
 /** What is heard from a broadcaster. */
 data class CastTrack(
@@ -85,12 +102,12 @@ data class CastChannel(val id: Int, val name: String, val listeners: Int = 0)
 data class PairedDevice(val id: String, val name: String)
 
 /** Something to tell the user once, as a short message. */
-enum class CastNotice { WrongCode, CodeChanged, Full, OtherVersion, Unreachable, Ended, Lost, CantStart, NeedsCodeAgain }
+enum class CastNotice { WrongCode, CodeChanged, Full, OtherVersion, Unreachable, Ended, Lost, CantStart, NeedsCodeAgain, JamRefused, JamSendFailed }
 
 sealed interface CastUi {
     data object Idle : CastUi
     /** "Diffuser" was chosen: the code or open mode is picked, nothing runs yet. */
-    data class ReadyToBroadcast(val name: String, val open: Boolean) : CastUi
+    data class ReadyToBroadcast(val name: String, val open: Boolean, val jam: Boolean = false) : CastUi
     data class Broadcasting(
         val name: String,
         val open: Boolean,
@@ -99,6 +116,12 @@ sealed interface CastUi {
         val paired: List<PairedDevice> = emptyList(),
         /** False when the network announcement failed (nobody can find it). */
         val visible: Boolean,
+        /** A jam: this phone plays the shared pool for everyone. */
+        val jam: Boolean = false,
+        val pool: JamPool = JamPool(),
+        /** The jam's track playing here, and whether it is paused. */
+        val jamTrack: CastTrack? = null,
+        val jamPaused: Boolean = false,
     ) : CastUi
     data class Browsing(val found: List<Found>) : CastUi
     data class Connecting(val name: String) : CastUi
@@ -114,6 +137,10 @@ sealed interface CastUi {
         val liveListeners: Int = 0,
         /** Set while switching to that channel. */
         val tuning: Int? = null,
+        /** The pool, when the device heard is a jam. */
+        val jam: JamPool? = null,
+        /** Tracks of this phone still being sent to the jam. */
+        val sending: Int = 0,
     ) : CastUi
 }
 
@@ -203,13 +230,23 @@ class CastController(
         _ui.value = CastUi.ReadyToBroadcast(deviceName, open = false)
     }
 
+    /** Shows the jam settings; [startBroadcast] then starts it. */
+    fun prepareJam() {
+        if (_ui.value is CastUi.Broadcasting) return
+        stopListening()
+        stopBrowsing()
+        _ui.value = CastUi.ReadyToBroadcast(deviceName, open = true, jam = true)
+    }
+
     /** Back from the broadcast settings without starting. */
     fun cancelBroadcast() {
         if (_ui.value is CastUi.ReadyToBroadcast) _ui.value = CastUi.Idle
     }
 
     fun startBroadcast(current: Track?, cover: Bitmap?) {
-        val open = (_ui.value as? CastUi.ReadyToBroadcast)?.open ?: return
+        val ready = _ui.value as? CastUi.ReadyToBroadcast ?: return
+        val open = ready.open
+        val jam = ready.jam
         if (starting) return
         starting = true
         stopListening()
@@ -223,27 +260,50 @@ class CastController(
                 _notice.value = CastNotice.CantStart
                 return@launch
             }
+            if (jam) {
+                val started = withContext(Dispatchers.IO) {
+                    runCatching { CastNative.serverStartJam(handle, jamDir.path) }.isSuccess
+                }
+                if (!started) {
+                    withContext(Dispatchers.IO) { CastNative.serverStop(handle) }
+                    _notice.value = CastNotice.CantStart
+                    return@launch
+                }
+            }
             synchronized(serverLock) { server = handle }
-            AudioTap.castSink = sink
-            _ui.value = CastUi.Broadcasting(deviceName, open = open, code = CastNative.serverCode(handle), listeners = emptyList(), visible = true)
+            jamming = jam
+            _ui.value = CastUi.Broadcasting(deviceName, open = open, code = CastNative.serverCode(handle), listeners = emptyList(), visible = true, jam = jam)
             announce(handle, open = open)
-            setTrack(current, cover)
-            radioIds.clear()
-            offerRadios()
+            if (jam) {
+                // The jam plays here on its own: this phone's player pauses.
+                onListenStart()
+                jamLocal.clear()
+                station = JamStation(app, jamHost).also { it.start() }
+            } else {
+                AudioTap.castSink = sink
+                setTrack(current, cover)
+                radioIds.clear()
+                offerRadios()
+            }
             broadcastJob = scope.launch {
                 var tick = 0
                 while (isActive) {
-                    if (tick++ % 4 == 0) runRadios()
-                    // The tap gets the audio before the speaker's buffer: stamp
-                    // it with where playback will be when it is heard.
-                    synchronized(serverLock) {
-                        if (server != 0L) CastNative.serverSetPosition(server, CastNative.LIVE, position() + AudioTap.OUTPUT_LAG_MS, isPlaying())
+                    if (!jam) {
+                        if (tick++ % 4 == 0) runRadios()
+                        // The tap gets the audio before the speaker's buffer: stamp
+                        // it with where playback will be when it is heard.
+                        synchronized(serverLock) {
+                            if (server != 0L) CastNative.serverSetPosition(server, CastNative.LIVE, position() + AudioTap.OUTPUT_LAG_MS, isPlaying())
+                        }
                     }
+                    val pool = if (jam) jamPool() else null
                     _ui.update { ui ->
                         if (ui is CastUi.Broadcasting && server != 0L) ui.copy(
                             code = CastNative.serverCode(server),
                             listeners = listeners(server),
                             paired = paired(server),
+                            pool = pool ?: ui.pool,
+                            jamPaused = station?.paused == true,
                         ) else ui
                     }
                     delay(250)
@@ -254,7 +314,7 @@ class CastController(
 
     /** The playing track (and its cover) for the listeners; the lyrics follow when found. */
     fun setTrack(track: Track?, cover: Bitmap?) {
-        if (server == 0L) return
+        if (server == 0L || jamming) return
         trackJob?.cancel()
         trackJob = scope.launch(Dispatchers.IO) {
             if (track == null) return@launch
@@ -428,6 +488,10 @@ class CastController(
     }
 
     fun stopBroadcast() {
+        station?.stop()
+        station = null
+        jamming = false
+        jamLocal.clear()
         broadcastJob?.cancel()
         trackJob?.cancel()
         stopStations()
@@ -436,7 +500,7 @@ class CastController(
         val handle = synchronized(serverLock) { server.also { server = 0L } }
         if (handle != 0L) scope.launch(Dispatchers.IO) { CastNative.serverStop(handle) }
         // Back to the start button, with the same choice of open or code.
-        (_ui.value as? CastUi.Broadcasting)?.let { _ui.value = CastUi.ReadyToBroadcast(it.name, it.open) }
+        (_ui.value as? CastUi.Broadcasting)?.let { _ui.value = CastUi.ReadyToBroadcast(it.name, it.open, it.jam) }
     }
 
     private fun announce(handle: Long, open: Boolean) {
@@ -448,6 +512,7 @@ class CastController(
             setAttribute("v", CastNative.PROTOCOL)
             setAttribute("id", CastNative.serverId(handle))
             setAttribute("open", if (open) "1" else "0")
+            if (jamming) setAttribute("jam", "1")
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) = setVisible(true)
@@ -548,6 +613,7 @@ class CastController(
             id = attr("id").orEmpty(),
             open = attr("open") == "1",
             compatible = attr("v") == CastNative.PROTOCOL,
+            jam = attr("jam") == "1",
         )
         publishFound()
     }
@@ -678,6 +744,7 @@ class CastController(
 
     /** Position in the broadcaster's track of what is heard now, for the lyrics. */
     fun heardMs(): Long {
+        station?.let { return it.heardMs() }
         val track = output ?: return lastPosMs
         val rate = outputRate.takeIf { it > 0 } ?: return lastPosMs
         val head = track.playbackHeadPosition.toLong() and 0xffffffffL
@@ -694,7 +761,8 @@ class CastController(
         val name = CastNative.clientName(handle)
         // Switching channels keeps the list of radios meanwhile.
         val radios = (_ui.value as? CastUi.Listening)?.radios.orEmpty()
-        _ui.value = CastUi.Listening(name, track = null, playing = true, radios = radios, channel = channel)
+        val pool = (_ui.value as? CastUi.Listening)?.jam ?: if (to.jam) JamPool() else null
+        _ui.value = CastUi.Listening(name, track = null, playing = true, radios = radios, channel = channel, jam = pool)
         AudioTap.setLive(true, lagMs = BUFFER_MS + 40)
         receiver = Thread({ receive(handle, name) }, "cast-listen").apply { start() }
     }
@@ -783,6 +851,10 @@ class CastController(
                         if (session == handle) _ui.update {
                             if (it is CastUi.Listening) it.copy(radios = radios, channel = current, liveListeners = live, tuning = null) else it
                         }
+                    }
+                    n == CastNative.POOL -> {
+                        val pool = parsePool(CastNative.clientPool(handle))
+                        if (session == handle) _ui.update { if (it is CastUi.Listening) it.copy(jam = pool) else it }
                     }
                     n == CastNative.STATE -> {
                         val playing = CastNative.clientPlaying(handle)
@@ -906,6 +978,7 @@ class CastController(
         if (handle == 0L && _ui.value !is CastUi.Listening) return
         stopping = true
         session = 0L
+        closeJamControl()
         if (handle != 0L) CastNative.clientClose(handle)
         if (_ui.value is CastUi.Listening) _ui.value = CastUi.Idle
     }
@@ -928,6 +1001,261 @@ class CastController(
         stopListening()
         stopBrowsing()
         _ui.value = CastUi.Idle
+    }
+
+    // ------------------------------------------------------------------ Jam
+
+    /** Guests' files while this phone hosts a jam (in the cache, emptied at the end). */
+    private val jamDir = File(app.cacheDir, "jam")
+    @Volatile private var jamming = false
+    @Volatile private var station: JamStation? = null
+    /** This phone's tracks in the pool, for their lyrics. */
+    private val jamLocal = java.util.concurrent.ConcurrentHashMap<Int, Track>()
+    private var jamBytes = ByteArray(0)
+
+    /** Hosting a jam: our own player stays paused while it plays. */
+    val isHostingJam: Boolean get() = station != null
+
+    /** Hosting a jam that plays now (not paused). */
+    val jamPlaying: Boolean get() = station?.paused == false
+
+    private fun jamItems(): List<JamItem> {
+        val text = synchronized(serverLock) {
+            if (server == 0L) return emptyList()
+            CastNative.serverJamItems(server)
+        }
+        return text.lines().mapNotNull { line ->
+            val f = line.split('\t')
+            if (f.size < 9) return@mapNotNull null
+            JamItem(
+                id = f[0].toIntOrNull() ?: return@mapNotNull null,
+                ready = f[1] == "1",
+                durationMs = f[2].toLongOrNull() ?: 0L,
+                uri = f[4].takeIf { f[3] == "L" },
+                path = f[4].takeIf { f[3] == "F" },
+                addedBy = f[5],
+                title = f[6],
+                artist = f[7],
+                album = f[8],
+            )
+        }
+    }
+
+    private fun jamPool(): JamPool = JamPool(
+        now = station?.currentId ?: 0,
+        entries = jamItems().map { PoolTrack(it.id, it.title, it.artist, it.durationMs, it.addedBy, it.ready) },
+    )
+
+    private val jamHost = object : JamStation.Host {
+        override fun items() = jamItems()
+
+        override fun started(item: JamItem) {
+            synchronized(serverLock) { if (server != 0L) CastNative.serverJamSetNow(server, item.id) }
+            scope.launch(Dispatchers.IO) {
+                val local = jamLocal[item.id]
+                val cover = if (local != null) {
+                    try {
+                        app.contentResolver.loadThumbnail(local.uri, android.util.Size(COVER_SIZE, COVER_SIZE), null)
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    synchronized(serverLock) { if (server != 0L) CastNative.serverJamCover(server, item.id) else null }
+                        ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                }
+                val track = local ?: Track(-1L, item.title, item.artist.ifEmpty { null }, item.album.ifEmpty { null }, null,
+                    item.durationMs.takeIf { it > 0 }?.toDuration(kotlin.time.DurationUnit.MILLISECONDS), null)
+                val shown = CastTrack(
+                    item.title, item.artist, item.album, item.durationMs, cover,
+                    cover?.let(CoverPalette::from) ?: CoverPalette.Default, null,
+                )
+                _ui.update { if (it is CastUi.Broadcasting) it.copy(jamTrack = shown) else it }
+                // Lyrics are looked up (and kept) only for this phone's own tracks.
+                val jpeg = cover?.let(::smallJpeg)
+                fun send(lyrics: String?) = synchronized(serverLock) {
+                    if (server != 0L) CastNative.serverSetTrack(
+                        server, CastNative.LIVE, track.title, track.artist, track.album, item.durationMs, jpeg, lyrics,
+                    )
+                }
+                send(null)
+                if (local != null) {
+                    val lyrics = try { lyricsRepository.load(local) } catch (_: Exception) { null }
+                    lyrics?.toText()?.let { text ->
+                        send(text)
+                        val parsed = parseLrc(text).takeIf { it.isNotEmpty() }?.let { Lyrics.Synced(it) } ?: Lyrics.Plain(text)
+                        _ui.update {
+                            if (it is CastUi.Broadcasting && it.jamTrack?.title == item.title) it.copy(jamTrack = it.jamTrack.copy(lyrics = parsed)) else it
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun done(item: JamItem) {
+            jamLocal.remove(item.id)
+            synchronized(serverLock) { if (server != 0L) CastNative.serverJamRemove(server, item.id) }
+        }
+
+        override fun position(positionMs: Long, playing: Boolean) = synchronized(serverLock) {
+            if (server != 0L) CastNative.serverSetPosition(server, CastNative.LIVE, positionMs, playing)
+        }
+
+        override fun audio(samples: ShortArray, count: Int, rate: Int) = synchronized(serverLock) {
+            if (server == 0L) return@synchronized
+            val length = count * 2
+            if (jamBytes.size < length) jamBytes = ByteArray(length)
+            ByteBuffer.wrap(jamBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(samples, 0, count)
+            CastNative.serverPush(server, CastNative.LIVE, jamBytes, length, rate, 2, false)
+        }
+
+        override fun idle() {
+            if (station?.currentId == 0) {
+                _ui.update { if (it is CastUi.Broadcasting && it.jamTrack != null) it.copy(jamTrack = null) else it }
+                synchronized(serverLock) { if (server != 0L) CastNative.serverJamSetNow(server, 0) }
+            }
+        }
+    }
+
+    /** Adds tracks of this phone to the jam: hosted here, or heard from another device. */
+    fun jamAdd(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        if (station != null) {
+            for (track in tracks) {
+                val id = synchronized(serverLock) {
+                    if (server == 0L) 0 else CastNative.serverJamAddLocal(
+                        server, track.title, track.artist, track.album,
+                        track.duration?.inWholeMilliseconds ?: 0L, track.uri.toString(),
+                    )
+                }
+                if (id == 0) {
+                    _notice.value = CastNotice.JamRefused
+                    break
+                }
+                jamLocal[id] = track
+            }
+            _ui.update { if (it is CastUi.Broadcasting) it.copy(pool = jamPool()) else it }
+            return
+        }
+        if (_ui.value !is CastUi.Listening) return
+        _ui.update { if (it is CastUi.Listening) it.copy(sending = it.sending + tracks.size) else it }
+        scope.launch(jamDispatcher) {
+            for (track in tracks) {
+                val sent = runCatching { sendToJam(track) }
+                _ui.update { if (it is CastUi.Listening) it.copy(sending = (it.sending - 1).coerceAtLeast(0)) else it }
+                sent.onFailure { err ->
+                    val kind = CastNative.errorKind(err.message)
+                    if (kind != "refused") closeJamControl()
+                    _notice.value = when (kind) {
+                        "refused" -> CastNotice.JamRefused
+                        "needs_code" -> CastNotice.NeedsCodeAgain
+                        else -> CastNotice.JamSendFailed
+                    }
+                }
+            }
+        }
+    }
+
+    /** Takes a track off the jam's pool; the one playing is skipped. */
+    fun jamRemove(id: Int) {
+        if (station != null) {
+            val playing = station?.currentId == id
+            synchronized(serverLock) { if (server != 0L) CastNative.serverJamRemove(server, id) }
+            jamLocal.remove(id)
+            if (playing) station?.skip()
+            _ui.update { if (it is CastUi.Broadcasting) it.copy(pool = jamPool()) else it }
+            return
+        }
+        scope.launch(jamDispatcher) {
+            runCatching { CastNative.jamRemove(control(), id) }.onFailure { err ->
+                if (CastNative.errorKind(err.message) != "refused") {
+                    closeJamControl()
+                    _notice.value = CastNotice.JamSendFailed
+                }
+            }
+        }
+    }
+
+    /** The host skips the track playing (it leaves the pool). */
+    fun jamSkip() {
+        val playing = station?.currentId?.takeIf { it != 0 } ?: return
+        jamRemove(playing)
+    }
+
+    /** The host pauses or resumes the jam for everyone. */
+    fun jamTogglePause() {
+        val s = station ?: return
+        s.paused = !s.paused
+        if (!s.paused) onListenStart()
+        _ui.update { if (it is CastUi.Broadcasting) it.copy(jamPaused = s.paused) else it }
+    }
+
+    /** Our own music started while hosting: the jam waits. */
+    fun pauseJam() {
+        val s = station ?: return
+        if (s.paused) return
+        s.paused = true
+        _ui.update { if (it is CastUi.Broadcasting) it.copy(jamPaused = true) else it }
+    }
+
+    /** One request at a time on the control connection. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val jamDispatcher = Dispatchers.IO.limitedParallelism(1)
+    @Volatile private var jamControl = 0L
+
+    /** The control connection to the jam heard, made on first use. */
+    private fun control(): Long {
+        jamControl.takeIf { it != 0L }?.let { return it }
+        val to = listeningTo ?: throw IllegalStateException("io|not listening")
+        return CastNative.jamConnect(dir, to.host, to.port, deviceName).also { jamControl = it }
+    }
+
+    private fun closeJamControl() {
+        val handle = jamControl
+        jamControl = 0L
+        if (handle != 0L) {
+            CastNative.jamClose(handle)
+            // Freed after any request still running on it.
+            scope.launch(jamDispatcher) { CastNative.jamFree(handle) }
+        }
+    }
+
+    /** Sends one of this phone's tracks to the jam's host (blocking). */
+    private fun sendToJam(track: Track) {
+        val cover = try {
+            app.contentResolver.loadThumbnail(track.uri, android.util.Size(COVER_SIZE, COVER_SIZE), null)
+        } catch (_: Exception) {
+            null
+        }?.let(::smallJpeg)
+        val handle = control()
+        val file = app.contentResolver.openFileDescriptor(track.uri, "r")
+            ?: throw IllegalStateException("io|unreadable")
+        val size = file.statSize
+        if (size <= 0) {
+            file.close()
+            throw IllegalStateException("refused|empty")
+        }
+        CastNative.jamAdd(
+            handle, track.title, track.artist, track.album,
+            track.duration?.inWholeMilliseconds ?: 0L, cover, file.detachFd(), size,
+        )
+    }
+
+    private fun parsePool(text: String): JamPool {
+        val lines = text.lines()
+        val now = lines.firstOrNull()?.toIntOrNull() ?: 0
+        val entries = lines.drop(1).mapNotNull { line ->
+            val f = line.split('\t')
+            if (f.size < 6) return@mapNotNull null
+            PoolTrack(
+                id = f[0].toIntOrNull() ?: return@mapNotNull null,
+                ready = f[1] == "1",
+                durationMs = f[2].toLongOrNull() ?: 0L,
+                addedBy = f[3],
+                title = f[4],
+                artist = f[5],
+            )
+        }
+        return JamPool(now, entries)
     }
 
     private companion object {
