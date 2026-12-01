@@ -328,10 +328,9 @@ fun TrackRow(track: Track, current: Boolean, animate: Boolean, onLongClick: () -
     val onHighlight = MaterialTheme.colorScheme.onPrimary
     ListItem(
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        leadingContent = if (playing) {
-            { PlayingBars(animate, onHighlight) }
-        } else {
-            null
+        // The cover at the left; the current track shows its bars over it.
+        leadingContent = {
+            TrackThumb(track.id, overlay = if (playing) { { PlayingBars(animate, Color.White) } } else null)
         },
         headlineContent = {
             Text(
@@ -464,7 +463,7 @@ internal fun formatDuration(d: Duration): String {
  * keep the icon's own shape when it is paused or stopped.
  */
 @Composable
-private fun PlayingBars(animate: Boolean, color: Color) {
+internal fun PlayingBars(animate: Boolean, color: Color) {
     // Heights of the GraphicEq bars, in units of its 24-unit grid.
     val rest = floatArrayOf(4f, 12f, 20f, 12f, 4f)
     val time = if (animate) {

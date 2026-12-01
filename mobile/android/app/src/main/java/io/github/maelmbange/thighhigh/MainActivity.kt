@@ -76,9 +76,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,6 +94,9 @@ import io.github.maelmbange.thighhigh.ui.MiniPlayer
 import io.github.maelmbange.thighhigh.ui.PermissionScreen
 import io.github.maelmbange.thighhigh.ui.PlayerScreen
 import io.github.maelmbange.thighhigh.ui.ThighHighTheme
+import io.github.maelmbange.thighhigh.ui.LocalThemeLock
+import io.github.maelmbange.thighhigh.ui.LocalSeekStyle
+import androidx.compose.runtime.CompositionLocalProvider
 
 class MainActivity : ComponentActivity() {
     private val viewModel: LibraryViewModel by viewModels()
@@ -104,36 +104,25 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        hideNavigationBar()
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             // The whole interface follows the cover of the track that plays.
             val cover by viewModel.cover.collectAsStateWithLifecycle()
             val cast by viewModel.cast.ui.collectAsStateWithLifecycle()
             // While listening to another device, its cover colors the app.
-            val palette = (cast as? io.github.maelmbange.thighhigh.cast.CastUi.Listening)?.track?.palette ?: cover.palette
-            ThighHighTheme(palette) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    App(viewModel)
+            val dynamic = (cast as? io.github.maelmbange.thighhigh.cast.CastUi.Listening)?.track?.palette ?: cover.palette
+            // Settings can fix the colors of one chosen track instead.
+            val themeFixed by viewModel.themeFixed.collectAsStateWithLifecycle()
+            val themeTrack by viewModel.themeTrack.collectAsStateWithLifecycle()
+            val locked = themeTrack?.palette?.takeIf { themeFixed }
+            val seekStyle by viewModel.seekStyle.collectAsStateWithLifecycle()
+            ThighHighTheme(locked ?: dynamic) {
+                CompositionLocalProvider(LocalThemeLock provides locked, LocalSeekStyle provides seekStyle) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        App(viewModel)
+                    }
                 }
             }
-        }
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        // Dialogs and other apps can bring the bar back; hide it again on return.
-        if (hasFocus) hideNavigationBar()
-    }
-
-    /**
-     * Hides the phone's navigation bar. A swipe up from the bottom edge shows it
-     * for a moment, then it hides again by itself.
-     */
-    private fun hideNavigationBar() {
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.navigationBars())
         }
     }
 
@@ -495,9 +484,17 @@ class MainActivity : ComponentActivity() {
         }
 
         if (settingsOpen) {
+            val seekStyle by viewModel.seekStyle.collectAsStateWithLifecycle()
+            val themeFixed by viewModel.themeFixed.collectAsStateWithLifecycle()
+            val themeTrack by viewModel.themeTrack.collectAsStateWithLifecycle()
             SettingsSheet(
                 pulseSource = pulseSource,
                 onPulseSource = viewModel::setPulseSource,
+                seekStyle = seekStyle,
+                onSeekStyle = viewModel::setSeekStyle,
+                themeFixed = themeFixed,
+                themeTrack = themeTrack,
+                onThemeFixed = viewModel::setThemeFixed,
                 onDismiss = { settingsOpen = false },
             )
         }
@@ -523,6 +520,7 @@ class MainActivity : ComponentActivity() {
                 onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
                 onCreatePlaylist = { viewModel.createPlaylist(it, with = track) },
                 onRemoveFromPlaylist = { from?.let { viewModel.removeFromPlaylist(it, track) } },
+                onUseAsTheme = { viewModel.useAsTheme(track) },
                 onDismiss = { actionTrack = null },
             )
         }

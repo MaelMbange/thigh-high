@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -83,6 +84,7 @@ fun TrackActionsSheet(
     onCreatePlaylist: (String) -> Unit,
     onRemoveFromPlaylist: () -> Unit,
     onDismiss: () -> Unit,
+    onUseAsTheme: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -144,6 +146,11 @@ fun TrackActionsSheet(
                         }
                         ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.add_to_playlist)) {
                             picking = true
+                        }
+                        val themed = stringResource(R.string.theme_set)
+                        ActionRow(Icons.Default.Palette, stringResource(R.string.use_as_theme)) {
+                            onUseAsTheme()
+                            done(themed)
                         }
                         if (fromPlaylist != null) {
                             ActionRow(Icons.Default.RemoveCircleOutline, stringResource(R.string.remove_from_playlist)) {

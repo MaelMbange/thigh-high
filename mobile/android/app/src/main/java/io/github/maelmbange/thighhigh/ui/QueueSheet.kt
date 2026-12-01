@@ -178,7 +178,9 @@ fun QueuePanel(
                 }
                 item(key = "now") {
                     ListItem(
-                        leadingContent = { Icon(Icons.Default.GraphicEq, null, tint = MaterialTheme.colorScheme.onPrimary) },
+                        leadingContent = {
+                            TrackThumb(current.id, overlay = { Icon(Icons.Default.GraphicEq, null, tint = Color.White) })
+                        },
                         headlineContent = { Text(current.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold) },
                         supportingContent = {
                             ArtistAndGenre(current.artist, current.genre, MaterialTheme.colorScheme.onPrimary)
@@ -269,6 +271,7 @@ private fun ArtistAndGenre(artist: String?, genre: String?, genreColor: androidx
 private fun QueueRow(entry: QueueEntry, modifier: Modifier, onClick: () -> Unit) {
     ListItem(
         modifier = modifier.clickable(onClick = onClick),
+        leadingContent = { TrackThumb(entry.id) },
         headlineContent = { Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { ArtistAndGenre(entry.artist, entry.genre, TextColors.genre) },
         trailingContent = entry.duration?.let { d -> { Text(formatDuration(d)) } },

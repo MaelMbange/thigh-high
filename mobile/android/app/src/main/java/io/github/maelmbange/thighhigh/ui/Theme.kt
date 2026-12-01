@@ -27,6 +27,12 @@ object TextColors {
     val info: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 }
 
+/**
+ * The palette of the track fixed as the theme (Settings), or null when the
+ * colors follow the track that plays. The player reads it too.
+ */
+val LocalThemeLock = androidx.compose.runtime.compositionLocalOf<CoverPalette?> { null }
+
 /** Black or white, whichever reads best on [background]. */
 fun contentOn(background: Color): Color =
     if (background.luminance() > 0.4f) Color(0xFF101010) else Color.White

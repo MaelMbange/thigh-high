@@ -21,64 +21,110 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.maelmbange.thighhigh.R
 import io.github.maelmbange.thighhigh.playback.PulseSource
+import io.github.maelmbange.thighhigh.playback.SeekStyle
+import io.github.maelmbange.thighhigh.ThemeTrack
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 
-/** The app's settings: for now, what the player's animation follows. */
+/** The app's settings: what the player's animation follows, the seek bar style and the theme. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
     pulseSource: PulseSource,
     onPulseSource: (PulseSource) -> Unit,
     onDismiss: () -> Unit,
+    seekStyle: SeekStyle = SeekStyle.Waveform,
+    onSeekStyle: (SeekStyle) -> Unit = {},
+    themeFixed: Boolean = false,
+    themeTrack: ThemeTrack? = null,
+    onThemeFixed: (Boolean) -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
             Text(
                 stringResource(R.string.settings),
                 Modifier.padding(horizontal = 24.dp),
                 style = MaterialTheme.typography.titleLarge,
                 color = TextColors.title,
             )
-            Text(
-                stringResource(R.string.pulse_title),
-                Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                stringResource(R.string.pulse_hint),
-                Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = TextColors.info,
-            )
+            Section(stringResource(R.string.pulse_title), stringResource(R.string.pulse_hint))
             Column(Modifier.selectableGroup()) {
                 PulseSource.entries.forEach { source ->
                     val (name, detail) = labels(source)
-                    ListItem(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = source == pulseSource,
-                                onClick = { onPulseSource(source) },
-                                role = Role.RadioButton,
-                            )
-                            .padding(horizontal = 8.dp),
-                        leadingContent = { RadioButton(selected = source == pulseSource, onClick = null) },
-                        headlineContent = { Text(stringResource(name)) },
-                        supportingContent = { Text(stringResource(detail)) },
-                        colors = ListItemDefaults.colors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            headlineColor = TextColors.title,
-                            supportingColor = TextColors.info,
-                        ),
-                    )
+                    Choice(source == pulseSource, stringResource(name), stringResource(detail)) { onPulseSource(source) }
                 }
+            }
+            Section(stringResource(R.string.seek_style_title), stringResource(R.string.seek_style_hint))
+            Column(Modifier.selectableGroup()) {
+                Choice(seekStyle == SeekStyle.Waveform, stringResource(R.string.seek_style_waveform), stringResource(R.string.seek_style_waveform_detail)) {
+                    onSeekStyle(SeekStyle.Waveform)
+                }
+                Choice(seekStyle == SeekStyle.Spectrum, stringResource(R.string.seek_style_spectrum), stringResource(R.string.seek_style_spectrum_detail)) {
+                    onSeekStyle(SeekStyle.Spectrum)
+                }
+            }
+            Section(stringResource(R.string.theme_title), stringResource(R.string.theme_hint))
+            Column(Modifier.selectableGroup()) {
+                Choice(!themeFixed, stringResource(R.string.theme_dynamic), stringResource(R.string.theme_dynamic_detail)) {
+                    onThemeFixed(false)
+                }
+                Choice(
+                    themeFixed,
+                    stringResource(R.string.theme_fixed),
+                    themeTrack?.let { stringResource(R.string.theme_fixed_detail, it.title) }
+                        ?: stringResource(R.string.theme_fixed_none),
+                    enabled = themeTrack != null,
+                    leading = themeTrack?.let { { TrackThumb(it.trackId, size = 32.dp) } },
+                ) { onThemeFixed(true) }
             }
         }
     }
+}
+
+@Composable
+private fun Section(title: String, hint: String) {
+    Text(
+        title,
+        Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+    )
+    Text(
+        hint,
+        Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = TextColors.info,
+    )
+}
+
+@Composable
+private fun Choice(
+    selected: Boolean,
+    name: String,
+    detail: String,
+    enabled: Boolean = true,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    ListItem(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, enabled = enabled, onClick = onClick, role = Role.RadioButton)
+            .padding(horizontal = 8.dp),
+        leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
+        headlineContent = { Text(name) },
+        supportingContent = { Text(detail) },
+        trailingContent = leading,
+        colors = ListItemDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            headlineColor = if (enabled) TextColors.title else TextColors.info,
+            supportingColor = TextColors.info,
+        ),
+    )
 }
 
 private fun labels(source: PulseSource): Pair<Int, Int> = when (source) {

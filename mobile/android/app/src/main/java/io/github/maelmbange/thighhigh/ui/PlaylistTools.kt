@@ -148,6 +148,7 @@ fun TrackPickerSheet(
                     }
                     ListItem(
                         modifier = Modifier.clickable(enabled = !inside) { toggle() },
+                        leadingContent = { TrackThumb(track.id, dim = inside) },
                         headlineContent = { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = {
                             Text(

@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 import io.github.maelmbange.thighhigh.library.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,13 +43,17 @@ fun interface ThumbnailLoader {
 /** Covers already read, so scrolling the playlists never reads one twice. */
 private object Thumbnails : ThumbnailLoader {
     // LruCache takes no nulls: a missing cover is kept as an empty list.
-    private val cache = LruCache<Long, List<ImageBitmap>>(64)
+    // Sized in bytes (about 24 MB), so long lists of thumbnails stay cached.
+    private val cache = object : LruCache<Long, List<ImageBitmap>>(24 * 1024 * 1024) {
+        override fun sizeOf(key: Long, value: List<ImageBitmap>) =
+            value.sumOf { it.width * it.height * 4 }.coerceAtLeast(64)
+    }
 
     override suspend fun load(context: Context, trackId: Long): ImageBitmap? {
         cache.get(trackId)?.let { return it.firstOrNull() }
         val bitmap = withContext(Dispatchers.IO) {
             try {
-                context.contentResolver.loadThumbnail(Track.uriOf(trackId), Size(256, 256), null).asImageBitmap()
+                context.contentResolver.loadThumbnail(Track.uriOf(trackId), Size(160, 160), null).asImageBitmap()
             } catch (_: Exception) {
                 null // no embedded cover, or the file is gone
             }
@@ -93,6 +99,32 @@ private fun CoverTile(trackId: Long, modifier: Modifier) {
     } else {
         Box(modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
             Icon(Icons.Default.MusicNote, null, tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+        }
+    }
+}
+
+/**
+ * A track's cover as a small rounded square, at the left of its row in every
+ * list. [overlay] is drawn over it (the playing bars of the current track).
+ */
+@Composable
+fun TrackThumb(
+    trackId: Long?,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    dim: Boolean = false,
+    overlay: (@Composable () -> Unit)? = null,
+) {
+    Box(modifier.size(size).clip(RoundedCornerShape(size / 5)), contentAlignment = Alignment.Center) {
+        if (trackId != null) {
+            CoverTile(trackId, Modifier.fillMaxSize())
+        } else {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)))
+        }
+        if (overlay != null || dim) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                overlay?.invoke()
+            }
         }
     }
 }

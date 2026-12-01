@@ -1,6 +1,8 @@
 package io.github.maelmbange.thighhigh
 
 import io.github.maelmbange.thighhigh.playback.PulseSource
+import io.github.maelmbange.thighhigh.playback.SeekStyle
+import androidx.compose.ui.graphics.toArgb
 import io.github.maelmbange.thighhigh.download.DownloadJob
 import android.app.Application
 import android.content.ComponentName
@@ -114,6 +116,18 @@ private const val QUEUE_SETTLE_MS = 700L
 /** Settings key: the instrument the player's pulse follows. */
 private const val PULSE_SOURCE = "pulse_source"
 
+/** Settings keys: the seek bar style, and the fixed theme (on/off, its track and colors). */
+private const val SEEK_STYLE = "seek_style"
+private const val THEME_FIXED = "theme_fixed"
+private const val THEME_TRACK_ID = "theme_track_id"
+private const val THEME_TRACK_TITLE = "theme_track_title"
+private const val THEME_PRIMARY = "theme_primary"
+private const val THEME_SECONDARY = "theme_secondary"
+private const val THEME_TERTIARY = "theme_tertiary"
+
+/** The track whose cover colors the whole app when the theme is fixed. */
+data class ThemeTrack(val trackId: Long, val title: String, val palette: CoverPalette)
+
 class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val _tracks = MutableStateFlow<List<Track>?>(null)
     /** `null` until the first scan finishes. */
@@ -153,6 +167,61 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun setPulseSource(source: PulseSource) {
         _pulseSource.value = source
         settings.edit().putString(PULSE_SOURCE, source.name).apply()
+    }
+
+    private val _seekStyle = MutableStateFlow(
+        SeekStyle.entries.firstOrNull { it.name == settings.getString(SEEK_STYLE, null) } ?: SeekStyle.Waveform
+    )
+    /** How the seek bar's bars move: waveform slices or frequency bands (Settings). */
+    val seekStyle: StateFlow<SeekStyle> = _seekStyle.asStateFlow()
+
+    fun setSeekStyle(style: SeekStyle) {
+        _seekStyle.value = style
+        settings.edit().putString(SEEK_STYLE, style.name).apply()
+    }
+
+    private val _themeTrack = MutableStateFlow(readThemeTrack())
+    /** The track picked as the app's theme, with its colors; kept even if the file goes. */
+    val themeTrack: StateFlow<ThemeTrack?> = _themeTrack.asStateFlow()
+
+    private val _themeFixed = MutableStateFlow(settings.getBoolean(THEME_FIXED, false) && _themeTrack.value != null)
+    /** True: the colors of [themeTrack] everywhere. False: the colors follow the track that plays. */
+    val themeFixed: StateFlow<Boolean> = _themeFixed.asStateFlow()
+
+    fun setThemeFixed(fixed: Boolean) {
+        val value = fixed && _themeTrack.value != null
+        _themeFixed.value = value
+        settings.edit().putBoolean(THEME_FIXED, value).apply()
+    }
+
+    /** Takes [track]'s cover colors as the app's theme, and switches to the fixed theme. */
+    fun useAsTheme(track: Track) {
+        viewModelScope.launch {
+            val palette = coverOf(track.id)?.palette ?: CoverPalette.Default
+            val picked = ThemeTrack(track.id, track.title, palette)
+            _themeTrack.value = picked
+            settings.edit()
+                .putLong(THEME_TRACK_ID, picked.trackId)
+                .putString(THEME_TRACK_TITLE, picked.title)
+                .putInt(THEME_PRIMARY, palette.primary.toArgb())
+                .putInt(THEME_SECONDARY, palette.secondary.toArgb())
+                .putInt(THEME_TERTIARY, palette.tertiary.toArgb())
+                .apply()
+            setThemeFixed(true)
+        }
+    }
+
+    private fun readThemeTrack(): ThemeTrack? {
+        if (!settings.contains(THEME_TRACK_ID)) return null
+        return ThemeTrack(
+            settings.getLong(THEME_TRACK_ID, 0L),
+            settings.getString(THEME_TRACK_TITLE, null).orEmpty(),
+            CoverPalette(
+                androidx.compose.ui.graphics.Color(settings.getInt(THEME_PRIMARY, 0)),
+                androidx.compose.ui.graphics.Color(settings.getInt(THEME_SECONDARY, 0)),
+                androidx.compose.ui.graphics.Color(settings.getInt(THEME_TERTIARY, 0)),
+            ),
+        )
     }
 
     val downloader = getApplication<ThighHighApp>().downloader
