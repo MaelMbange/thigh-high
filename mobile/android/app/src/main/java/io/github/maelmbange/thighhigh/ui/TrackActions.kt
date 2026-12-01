@@ -51,6 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -94,7 +95,7 @@ fun TrackActionsSheet(
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         onDismiss()
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
             Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp)) {
                 Text(
