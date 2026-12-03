@@ -33,6 +33,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.material3.TopAppBarDefaults
+import io.github.maelmbange.thighhigh.ui.barTint
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
@@ -236,6 +238,12 @@ class MainActivity : ComponentActivity() {
         Scaffold(
             topBar = {
                 TopAppBar(
+                    // Tinted by the cover like the rest of the interface; the home
+                    // screen's glow starts from this same color below it.
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = barTint(),
+                        scrolledContainerColor = barTint(),
+                    ),
                     title = {
                         Text(
                             when (tab) {

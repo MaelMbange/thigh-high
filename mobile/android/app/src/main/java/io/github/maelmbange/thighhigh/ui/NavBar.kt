@@ -63,7 +63,8 @@ fun NavBar(items: List<NavItem>, position: () -> Float, onSelect: (Int) -> Unit)
     Row(
         Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            // Tinted by the cover like the top bar, down behind the system buttons.
+            .background(barTint())
             .navigationBarsPadding()
             .height(80.dp),
     ) {

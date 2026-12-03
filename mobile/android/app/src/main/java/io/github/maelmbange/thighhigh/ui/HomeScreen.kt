@@ -87,7 +87,7 @@ fun HomeScreen(
     LazyColumn(
         Modifier.fillMaxSize().background(
             // A faint glow of the cover's color behind the top of the screen.
-            Brush.verticalGradient(0f to lerp(background, primary, 0.16f), 0.35f to background),
+            Brush.verticalGradient(0f to barTint(), 0.35f to background),
         ),
     ) {
         item(key = "bento") {
@@ -186,6 +186,10 @@ fun HomeScreen(
         )
     }
 }
+
+/** The top bar's color: the background lightly tinted by the cover. */
+@Composable
+fun barTint(): Color = lerp(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary, 0.16f)
 
 /** The big tile: the favorites, in a gradient of the cover's colors. */
 @Composable
