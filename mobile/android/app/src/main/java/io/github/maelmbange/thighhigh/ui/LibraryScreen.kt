@@ -1,5 +1,14 @@
 package io.github.maelmbange.thighhigh.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.filled.Label
+import io.github.maelmbange.thighhigh.library.FilterField
+import io.github.maelmbange.thighhigh.library.filterValues
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.shadow
@@ -22,6 +31,8 @@ import androidx.compose.ui.geometry.Size
 import kotlin.math.PI
 import kotlin.math.sin
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -149,45 +160,34 @@ fun LibraryScreen(
     query: String,
     onQueryChange: (String) -> Unit,
     onShufflePlay: () -> Unit,
+    /** The whole library, for the quick filter chips. */
+    library: List<Track>? = tracks,
+    onPickFilter: (Filter) -> Unit = {},
 ) {
     // Kept so the chip can fold away still showing the filter it removed.
     var lastFilter by remember { mutableStateOf(filter) }
     if (filter != null) lastFilter = filter
     Column(Modifier.fillMaxSize()) {
         SearchBar(query, onQueryChange)
-        ListHeader(count = tracks?.size, onShufflePlay = onShufflePlay)
-        // The filter in use, under the search bar; × removes it.
-        AnimatedVisibility(
-            visible = filter != null,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            val shown = filter ?: lastFilter ?: return@AnimatedVisibility
-            InputChip(
-                selected = true,
-                onClick = onClearFilter,
-                label = { Text("${shown.field.label()} : ${filterValueLabel(shown.value)}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(shown.field.icon, null, Modifier.size(18.dp)) },
-                trailingIcon = { Icon(Icons.Default.Close, stringResource(R.string.filter_clear), Modifier.size(18.dp)) },
-                colors = InputChipDefaults.inputChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                    selectedLabelColor = TextColors.title,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTrailingIconColor = TextColors.title,
-                ),
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
+        // No filter: "Tous" and shortcuts to the biggest genres and artists.
+        // A filter on: its chip alone, × removes it.
+        AnimatedContent(filter, label = "chips", transitionSpec = { fadeIn() togetherWith fadeOut() }) { shown ->
+            if (shown == null) QuickFilters(library.orEmpty(), onPickFilter)
+            else ActiveFilter(shown, onClearFilter)
         }
-        // Fades away once the result has been shown for a while.
+        // Fades away once the result has been shown for a while; × hides it sooner.
         var lastScan by remember { mutableStateOf(genreScan) }
         if (genreScan != null) lastScan = genreScan
+        var hiddenScan by remember { mutableStateOf<Int?>(null) }
+        val scanId = genreScan?.total
         AnimatedVisibility(
-            visible = genreScan != null,
+            visible = genreScan != null && hiddenScan != scanId,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
         ) {
-            lastScan?.let { GenreScanBanner(it) }
+            lastScan?.let { GenreScanBanner(it, onHide = { hiddenScan = scanId }) }
         }
+        ListHeader(count = tracks?.size, onShufflePlay = onShufflePlay)
         // Pull the list down to rescan the music folder.
         // Pull the list down to rescan the music folder: a faded banner slides
         // in above the list instead of the usual spinning icon.
@@ -249,43 +249,149 @@ private fun SearchBar(query: String, onQueryChange: (String) -> Unit) {
 @Composable
 private fun ListHeader(count: Int?, onShufflePlay: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             count?.let { pluralStringResource(R.plurals.track_count, it, it) }.orEmpty(),
             Modifier.weight(1f),
             style = MaterialTheme.typography.labelLarge,
-            color = TextColors.info,
+            color = MaterialTheme.colorScheme.primary,
         )
-        TextButton(onClick = onShufflePlay, enabled = (count ?: 0) > 0) {
-            Icon(Icons.Default.Shuffle, null, Modifier.size(18.dp))
-            Text(stringResource(R.string.shuffle_play), Modifier.padding(start = 6.dp))
+        androidx.compose.material3.FilledTonalButton(
+            onClick = onShufflePlay,
+            enabled = (count ?: 0) > 0,
+            modifier = Modifier.height(40.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+        ) {
+            Icon(Icons.Default.Shuffle, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.shuffle_play), Modifier.padding(start = 8.dp))
         }
     }
 }
 
+/** A chip of the quick filter row: [dot] in the color of its kind. */
 @Composable
-private fun GenreScanBanner(scan: GenreScan) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        val text = if (scan.finished) {
-            pluralStringResource(R.plurals.genre_scan_done, scan.total, scan.found, scan.total)
-        } else {
-            stringResource(R.string.genre_scan_running, scan.done, scan.total)
+private fun QuickChip(label: String, selected: Boolean, dot: Color?, onClick: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.height(32.dp).clip(shape)
+            .then(if (selected) Modifier.background(primary.copy(alpha = 0.24f)) else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape))
+            .clickable(onClick = onClick)
+            .padding(start = if (selected) 8.dp else 12.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when {
+            selected -> Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = primary)
+            dot != null -> Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
         }
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (scan.finished && scan.failed > 0) {
+        Text(label, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge, color = TextColors.title, maxLines = 1)
+    }
+}
+
+/** "Tous", then the three biggest genres and the three biggest artists. */
+@Composable
+private fun QuickFilters(library: List<Track>, onPick: (Filter) -> Unit) {
+    val shortcuts = remember(library) {
+        fun top(field: FilterField) = filterValues(library, field)
+            .filter { it.first != FilterField.UNKNOWN }
+            .sortedByDescending { it.second }
+            .take(3)
+            .map { Filter(field, it.first) }
+        top(FilterField.Genre) + top(FilterField.Artist)
+    }
+    androidx.compose.foundation.lazy.LazyRow(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item { QuickChip(stringResource(R.string.filter_all), selected = true, dot = null) {} }
+        items(shortcuts, key = { "${it.field}:${it.value}" }) { f ->
+            QuickChip(f.value, selected = false, dot = if (f.field == FilterField.Genre) TextColors.genre else TextColors.artist) { onPick(f) }
+        }
+    }
+}
+
+/** The filter in use, tinted by its kind; × removes it. */
+@Composable
+private fun ActiveFilter(filter: Filter, onClear: () -> Unit) {
+    val tint = when (filter.field) {
+        FilterField.Artist -> TextColors.artist
+        FilterField.Genre -> TextColors.genre
+        FilterField.Album -> MaterialTheme.colorScheme.primary
+    }
+    val shape = RoundedCornerShape(16.dp)
+    Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)) {
+        Row(
+            Modifier.height(32.dp).clip(shape).background(tint.copy(alpha = 0.18f)).border(1.dp, tint.copy(alpha = 0.35f), shape)
+                .clickable(onClick = onClear).padding(start = 10.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(filter.field.icon, null, Modifier.size(16.dp), tint = tint)
             Text(
-                pluralStringResource(R.plurals.genre_scan_failed, scan.failed, scan.failed),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                filter.field.label() + " : ",
+                Modifier.padding(start = 6.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = TextColors.info,
             )
+            Text(
+                filterValueLabel(filter.value),
+                Modifier.widthIn(max = 220.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = TextColors.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(Icons.Default.Close, stringResource(R.string.filter_clear), Modifier.padding(start = 4.dp).size(16.dp), tint = TextColors.title)
         }
-        if (!scan.finished && scan.total > 0) {
-            LinearProgressIndicator(
-                progress = { scan.done.toFloat() / scan.total },
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            )
+    }
+}
+
+/**
+ * The genre search as a thin card: a ring turning around the tag icon,
+ * the count and a progress line; × hides it.
+ */
+@Composable
+private fun GenreScanBanner(scan: GenreScan, onHide: () -> Unit = {}) {
+    val tint = TextColors.genre
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(shape)
+            .background(tint.copy(alpha = 0.10f)).border(1.dp, tint.copy(alpha = 0.25f), shape)
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            if (!scan.finished) CircularProgressIndicator(Modifier.matchParentSize(), color = tint, trackColor = tint.copy(alpha = 0.25f), strokeWidth = 2.5.dp)
+            Icon(Icons.AutoMirrored.Filled.Label, null, Modifier.size(14.dp), tint = tint)
+        }
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            val text = if (scan.finished) {
+                pluralStringResource(R.plurals.genre_scan_done, scan.total, scan.found, scan.total)
+            } else {
+                stringResource(R.string.genre_scan_running, scan.done, scan.total)
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge, color = TextColors.title)
+            if (scan.finished && scan.failed > 0) {
+                Text(
+                    pluralStringResource(R.plurals.genre_scan_failed, scan.failed, scan.failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (!scan.finished && scan.total > 0) {
+                LinearProgressIndicator(
+                    progress = { scan.done.toFloat() / scan.total },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
+                    color = tint,
+                    trackColor = tint.copy(alpha = 0.2f),
+                    drawStopIndicator = {},
+                )
+            }
+        }
+        IconButton(onClick = onHide, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Default.Close, stringResource(R.string.hide), Modifier.size(18.dp), tint = TextColors.info)
         }
     }
 }
@@ -332,47 +438,53 @@ private val ListColors = TextColors
 /** A track of a list; a long press opens its actions (play next, add to a playlist…). */
 @Composable
 fun TrackRow(track: Track, current: Boolean, animate: Boolean, onLongClick: () -> Unit, onClick: () -> Unit) {
-    val playing = current
-    // Like the terminal app, the current track's whole row is filled with the
-    // cover's main color, its text in black or white to stay readable.
-    val highlight = MaterialTheme.colorScheme.primary
-    val onHighlight = MaterialTheme.colorScheme.onPrimary
-    ListItem(
-        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        // The cover at the left; the current track shows its bars over it.
-        leadingContent = {
-            TrackThumb(track.id, overlay = if (playing) { { PlayingBars(animate, Color.White) } } else null)
-        },
-        headlineContent = {
+    // The current track sits in a lightly tinted card, its title in the
+    // cover's main color and the bars moving over its cover.
+    val primary = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth()
+            .then(
+                if (current) Modifier.padding(horizontal = 8.dp).clip(shape)
+                    .background(primary.copy(alpha = 0.13f)).border(1.dp, primary.copy(alpha = 0.22f), shape)
+                else Modifier
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .height(64.dp)
+            .padding(start = if (current) 8.dp else 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TrackThumb(track.id, size = 48.dp, overlay = if (current) { { PlayingBars(animate, Color.White) } } else null)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(
                 track.title,
+                color = if (current) primary else ListColors.title,
+                style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                fontWeight = if (playing) FontWeight.Bold else null,
+                fontWeight = if (current) FontWeight.Medium else null,
             )
-        },
-        supportingContent = {
             val artist = track.artist ?: stringResource(R.string.unknown_artist)
             Text(
                 buildAnnotatedString {
-                    append(artist)
+                    withStyle(SpanStyle(color = ListColors.artist)) { append(artist) }
                     if (track.genre != null) {
-                        append(" · ")
-                        withStyle(SpanStyle(color = if (playing) onHighlight else ListColors.genre)) { append(track.genre) }
+                        withStyle(SpanStyle(color = ListColors.info)) { append(" · ") }
+                        withStyle(SpanStyle(color = ListColors.genre)) { append(track.genre) }
                     }
                 },
+                style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        },
-        trailingContent = { track.duration?.let { Text(formatDuration(it)) } },
-        colors = ListItemDefaults.colors(
-            containerColor = if (playing) highlight else MaterialTheme.colorScheme.surface,
-            headlineColor = if (playing) onHighlight else ListColors.title,
-            supportingColor = if (playing) onHighlight.copy(alpha = 0.85f) else ListColors.artist,
-            trailingIconColor = if (playing) onHighlight else ListColors.info,
-        ),
-    )
+        }
+        track.duration?.let {
+            Text(formatDuration(it), color = if (current) primary else ListColors.info, style = MaterialTheme.typography.bodySmall)
+        }
+        IconButton(onClick = onLongClick, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Default.MoreVert, stringResource(R.string.track_actions_for, track.title), tint = ListColors.info)
+        }
+    }
 }
 
 /**

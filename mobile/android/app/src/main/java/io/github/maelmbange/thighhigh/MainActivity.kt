@@ -58,6 +58,7 @@ import io.github.maelmbange.thighhigh.ui.NavBar
 import io.github.maelmbange.thighhigh.ui.NavItem
 import io.github.maelmbange.thighhigh.ui.PlaylistDetail
 import io.github.maelmbange.thighhigh.ui.FavoritesIcon
+import io.github.maelmbange.thighhigh.ui.FavoritesHero
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -245,16 +247,29 @@ class MainActivity : ComponentActivity() {
                         scrolledContainerColor = barTint(),
                     ),
                     title = {
-                        Text(
-                            when (tab) {
-                                Tab.Library -> stringResource(
-                                    if (homeView == HomeView.All) R.string.home_all_title else R.string.app_name
+                        Column {
+                            Text(
+                                when (tab) {
+                                    Tab.Library -> stringResource(
+                                        if (homeView == HomeView.All) R.string.home_all_title else R.string.app_name
+                                    )
+                                    Tab.Playlists -> stringResource(R.string.tab_playlists)
+                                    Tab.Download -> stringResource(R.string.tab_download)
+                                },
+                                color = TextColors.title,
+                            )
+                            // On Tout: how many tracks, and how many of them a filter keeps.
+                            val all = tracks?.size
+                            if (tab == Tab.Library && homeView == HomeView.All && all != null) {
+                                val shown = visibleTracks?.size ?: all
+                                Text(
+                                    if (filter != null || query.isNotBlank()) pluralStringResource(R.plurals.tracks_of, all, shown, all)
+                                    else pluralStringResource(R.plurals.track_count, all, all),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextColors.info,
                                 )
-                                Tab.Playlists -> stringResource(R.string.tab_playlists)
-                                Tab.Download -> stringResource(R.string.tab_download)
-                            },
-                            color = TextColors.title,
-                        )
+                            }
+                        }
                     },
                     navigationIcon = {
                         if (tab == Tab.Library && homeView == HomeView.All) {
@@ -282,7 +297,11 @@ class MainActivity : ComponentActivity() {
                             // A dot on the button while a filter is on.
                             IconButton(onClick = { filterSheetOpen = true }) {
                                 BadgedBox(badge = { if (filter != null) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
-                                    Icon(Icons.Default.FilterList, stringResource(R.string.filter))
+                                    Icon(
+                                        Icons.Default.FilterList,
+                                        stringResource(R.string.filter),
+                                        tint = if (filter != null) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                    )
                                 }
                             }
                             Box {
@@ -424,7 +443,7 @@ class MainActivity : ComponentActivity() {
                           title = stringResource(R.string.favorites),
                           editable = false,
                           empty = stringResource(R.string.favorites_empty),
-                          icon = { FavoritesIcon() },
+                          icon = { FavoritesHero() },
                       )
                       HomeView.All -> LibraryScreen(
                             tracks = visibleTracks,
@@ -442,6 +461,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onClearFilter = { viewModel.filter.value = null },
+                            library = tracks,
+                            onPickFilter = { viewModel.filter.value = it },
                             query = query,
                             onQueryChange = { viewModel.query.value = it },
                             onShufflePlay = viewModel::shufflePlay,
@@ -526,6 +547,7 @@ class MainActivity : ComponentActivity() {
                 onCreatePlaylist = { viewModel.createPlaylist(it, with = track) },
                 onRemoveFromPlaylist = { from?.let { viewModel.removeFromPlaylist(it, track) } },
                 onUseAsTheme = { viewModel.useAsTheme(track) },
+                nowPlaying = current?.title?.takeIf { current.id != track.id },
                 onDismiss = { actionTrack = null },
             )
         }
@@ -574,7 +596,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // The broadcast screen slides over everything, the player included.
-        CastOverlay(viewModel, castOpen, castUi, castNotice, hasTrack = current != null, pulseSource = pulseSource)
+        CastOverlay(viewModel, castOpen, castUi, castNotice, hasTrack = current != null, pulseSource = pulseSource, now = current, nowCover = cover.bitmap.takeIf { current != null && cover.trackId == current.id })
 
         // Settings is a full page sliding in from the right, over everything.
         AnimatedVisibility(
@@ -611,6 +633,8 @@ class MainActivity : ComponentActivity() {
         notice: io.github.maelmbange.thighhigh.cast.CastNotice?,
         hasTrack: Boolean,
         pulseSource: io.github.maelmbange.thighhigh.playback.PulseSource,
+        now: Track? = null,
+        nowCover: android.graphics.Bitmap? = null,
     ) {
         val cast = viewModel.cast
         val radios by cast.radioOptions.collectAsStateWithLifecycle()
@@ -667,6 +691,8 @@ class MainActivity : ComponentActivity() {
                 onJamSkip = cast::jamSkip,
                 onJamPause = cast::jamTogglePause,
                 deviceName = cast.deviceName,
+                now = now,
+                nowCover = nowCover,
             )
         }
     }

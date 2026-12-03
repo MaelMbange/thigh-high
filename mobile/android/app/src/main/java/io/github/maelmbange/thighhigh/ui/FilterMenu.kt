@@ -1,5 +1,9 @@
 package io.github.maelmbange.thighhigh.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.text.withStyle
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -120,7 +124,12 @@ fun FilterSheet(
         onPick(filter)
         scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheet,
+        modifier = Modifier.statusBarsPadding(),
+        containerColor = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.colorScheme.primary, 0.07f),
+    ) {
         Column(Modifier.navigationBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
@@ -154,11 +163,18 @@ fun FilterSheet(
                             activeContentColor = TextColors.title,
                             activeBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
                             inactiveContainerColor = Color.Transparent,
-                            inactiveContentColor = TextColors.info,
+                            inactiveContentColor = TextColors.title,
                             inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
                         ),
                     ) {
-                        Text("${f.label()} · ${counts.getValue(f)}", maxLines = 1)
+                        val info = TextColors.info
+                        Text(
+                            androidx.compose.ui.text.buildAnnotatedString {
+                                append(f.label())
+                                withStyle(androidx.compose.ui.text.SpanStyle(color = info)) { append(" · ${counts.getValue(f)}") }
+                            },
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -186,23 +202,6 @@ fun FilterSheet(
                 ),
             )
 
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Order.entries.forEach { o ->
-                    FilterChip(
-                        selected = order == o,
-                        onClick = { order = o },
-                        label = { Text(stringResource(if (o == Order.Name) R.string.filter_order_name else R.string.filter_order_count)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                            selectedLabelColor = TextColors.title,
-                        ),
-                    )
-                }
-            }
-
             // The values of the field picked; the list crossfades when it changes.
             AnimatedContent(
                 field,
@@ -219,6 +218,38 @@ fun FilterSheet(
                 }
                 val listState = rememberLazyListState()
                 LaunchedEffect(search, order) { listState.scrollToItem(0) }
+                // Album rows show a cover: the first track of each album.
+                val albumCovers = remember(tracks, shownField) {
+                    if (shownField != FilterField.Album) emptyMap()
+                    else tracks.groupBy { FilterField.Album.value(it).lowercase() }.mapValues { it.value.first().id }
+                }
+                Column {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Order.entries.forEach { o ->
+                        FilterChip(
+                            selected = order == o,
+                            onClick = { order = o },
+                            label = { Text(stringResource(if (o == Order.Name) R.string.filter_order_name else R.string.filter_order_count)) },
+                            leadingIcon = if (order == o) { { Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) } } else null,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                                selectedLabelColor = TextColors.title,
+                            ),
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        if (search.isBlank()) pluralStringResource(shownField.countPlural(), values.size, values.size)
+                        else pluralStringResource(R.plurals.filter_results, values.size, values.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextColors.info,
+                    )
+                }
+
                 if (values.isEmpty()) {
                     Text(
                         stringResource(R.string.filter_no_match),
@@ -230,67 +261,71 @@ fun FilterSheet(
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp).padding(top = 4.dp), state = listState) {
                     items(values, key = { it.first }) { (value, count) ->
                         val selected = current?.field == shownField && current.value.equals(value, ignoreCase = true)
-                        ValueRow(value, count, selected) { pick(Filter(shownField, value)) }
+                        ValueRow(shownField, value, count, selected, albumCovers[value.lowercase()]) { pick(Filter(shownField, value)) }
                     }
+                }
                 }
             }
         }
     }
 }
 
-/** One value: its initial in a circle, its name, its number of tracks, a check when picked. */
+/**
+ * One value: its mark (the initial in the artist or genre color, or the
+ * album's cover), its name and number of tracks; the one picked is a tinted
+ * card with a check.
+ */
 @Composable
-private fun ValueRow(value: String, count: Int, selected: Boolean, onClick: () -> Unit) {
+private fun ValueRow(field: FilterField, value: String, count: Int, selected: Boolean, coverId: Long?, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val unknown = value == FilterField.UNKNOWN
+    val shape = RoundedCornerShape(14.dp)
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 1.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) accent.copy(alpha = 0.18f) else Color.Transparent)
+            .clip(shape)
+            .then(if (selected) Modifier.background(accent.copy(alpha = 0.13f)).border(1.dp, accent.copy(alpha = 0.22f), shape) else Modifier)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(start = 12.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(
-            Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(if (selected) accent else MaterialTheme.colorScheme.surfaceContainerHighest),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Icon(Icons.Default.Check, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimary)
-            } else {
-                Text(
-                    if (unknown) "?" else value.first().uppercase(),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextColors.info,
-                )
+        when {
+            unknown -> Box(
+                Modifier.size(40.dp).clip(CircleShape).border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Text("?", color = TextColors.info, style = MaterialTheme.typography.titleSmall) }
+            field == FilterField.Album -> TrackThumb(coverId, size = 40.dp)
+            else -> {
+                val tint = if (field == FilterField.Genre) TextColors.genre else TextColors.artist
+                Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                    Text(value.first().uppercase(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium, color = tint)
+                }
             }
         }
-        Text(
-            filterValueLabel(value),
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else null,
-            fontStyle = if (unknown) FontStyle.Italic else null,
-            color = if (unknown) TextColors.info else TextColors.title,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(50))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(horizontal = 10.dp)
-                .height(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = TextColors.info)
+        Column(Modifier.weight(1f)) {
+            Text(
+                filterValueLabel(value),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.Medium else null,
+                fontStyle = if (unknown) FontStyle.Italic else null,
+                color = if (unknown) TextColors.info else TextColors.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(pluralStringResource(R.plurals.track_count, count, count), style = MaterialTheme.typography.bodySmall, color = TextColors.info)
+        }
+        if (selected) {
+            Box(Modifier.size(24.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary)
+            }
         }
     }
+}
+
+private fun FilterField.countPlural(): Int = when (this) {
+    FilterField.Artist -> R.plurals.filter_count_artist
+    FilterField.Genre -> R.plurals.filter_count_genre
+    FilterField.Album -> R.plurals.filter_count_album
 }

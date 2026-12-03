@@ -1,5 +1,9 @@
 package io.github.maelmbange.thighhigh.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.text.withStyle
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -86,6 +90,8 @@ fun TrackActionsSheet(
     onRemoveFromPlaylist: () -> Unit,
     onDismiss: () -> Unit,
     onUseAsTheme: () -> Unit = {},
+    /** The title of the track playing, for « Lire ensuite ». */
+    nowPlaying: String? = null,
 ) {
     val context = LocalContext.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -95,26 +101,59 @@ fun TrackActionsSheet(
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         onDismiss()
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
+    val primary = MaterialTheme.colorScheme.primary
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheet,
+        modifier = Modifier.statusBarsPadding(),
+        containerColor = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceContainer, primary, 0.07f),
+    ) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
-            Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp)) {
-                Text(
-                    track.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextColors.title,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    track.artist ?: stringResource(R.string.unknown_artist),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextColors.artist,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            // The track at the top: cover, artist · genre · duration, and a quick heart.
+            Row(Modifier.padding(start = 20.dp, end = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                TrackThumb(track.id, size = 60.dp)
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(
+                        track.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextColors.title,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val artistName = track.artist ?: stringResource(R.string.unknown_artist)
+                    val artistColor = TextColors.artist
+                    val genreColor = TextColors.genre
+                    val infoColor = TextColors.info
+                    Text(
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            withStyle(androidx.compose.ui.text.SpanStyle(color = artistColor)) { append(artistName) }
+                            track.genre?.let {
+                                withStyle(androidx.compose.ui.text.SpanStyle(color = infoColor)) { append(" · ") }
+                                withStyle(androidx.compose.ui.text.SpanStyle(color = genreColor)) { append(it) }
+                            }
+                            track.duration?.let {
+                                withStyle(androidx.compose.ui.text.SpanStyle(color = infoColor)) { append(" · " + formatDuration(it)) }
+                            }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val favoriteDone = stringResource(if (favorite) R.string.favorite_removed else R.string.favorite_added)
+                IconButton(
+                    onClick = { onToggleFavorite(); done(favoriteDone) },
+                    modifier = Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(primary.copy(alpha = 0.16f)),
+                ) {
+                    Icon(
+                        if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        stringResource(if (favorite) R.string.favorite_remove else R.string.favorite_add),
+                        tint = primary,
+                    )
+                }
             }
-            HorizontalDivider()
+            HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = primary.copy(alpha = 0.18f))
             AnimatedContent(
                 picking,
                 transitionSpec = {
@@ -129,7 +168,7 @@ fun TrackActionsSheet(
                         val playNext = stringResource(R.string.queued_next)
                         val queued = stringResource(R.string.queued_last)
                         val removed = stringResource(R.string.playlist_removed)
-                        ActionRow(Icons.AutoMirrored.Filled.PlaylistPlay, stringResource(R.string.play_next)) {
+                        ActionRow(Icons.AutoMirrored.Filled.PlaylistPlay, stringResource(R.string.play_next), sub = nowPlaying?.let { stringResource(R.string.play_next_after, it) }) {
                             onPlayNext()
                             done(playNext)
                         }
@@ -145,16 +184,17 @@ fun TrackActionsSheet(
                             onToggleFavorite()
                             done(favoriteDone)
                         }
-                        ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.add_to_playlist)) {
+                        ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.add_to_playlist), chevron = true) {
                             picking = true
                         }
                         val themed = stringResource(R.string.theme_set)
-                        ActionRow(Icons.Default.Palette, stringResource(R.string.use_as_theme)) {
+                        ActionRow(Icons.Default.Palette, stringResource(R.string.use_as_theme), sub = stringResource(R.string.use_as_theme_hint)) {
                             onUseAsTheme()
                             done(themed)
                         }
                         if (fromPlaylist != null) {
-                            ActionRow(Icons.Default.RemoveCircleOutline, stringResource(R.string.remove_from_playlist)) {
+                            HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = primary.copy(alpha = 0.18f))
+                            ActionRow(Icons.Default.RemoveCircleOutline, stringResource(R.string.remove_from_named, fromPlaylist.name), danger = true) {
                                 onRemoveFromPlaylist()
                                 done(removed)
                             }
@@ -169,7 +209,7 @@ fun TrackActionsSheet(
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                                 }
                             },
-                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )
                         LazyColumn(Modifier.heightIn(max = 360.dp)) {
                             item {
@@ -183,7 +223,7 @@ fun TrackActionsSheet(
                                         onAddToPlaylist(playlist)
                                         done(added)
                                     },
-                                    leadingContent = { PlaylistIcon() },
+                                    leadingContent = { PlaylistCover(playlist.trackIds, 48.dp, corner = 10.dp) },
                                     headlineContent = { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     supportingContent = {
                                         Text(
@@ -192,7 +232,7 @@ fun TrackActionsSheet(
                                         )
                                     },
                                     colors = ListItemDefaults.colors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        containerColor = Color.Transparent,
                                         headlineColor = if (already) TextColors.info else TextColors.title,
                                         supportingColor = TextColors.info,
                                     ),
@@ -221,14 +261,30 @@ fun TrackActionsSheet(
 }
 
 @Composable
-private fun ActionRow(icon: ImageVector, label: String, accent: Boolean = false, onClick: () -> Unit) {
+private fun ActionRow(
+    icon: ImageVector,
+    label: String,
+    accent: Boolean = false,
+    sub: String? = null,
+    chevron: Boolean = false,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val color = when {
+        danger -> DeleteRed
+        accent -> TextColors.playing
+        else -> TextColors.title
+    }
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
-        leadingContent = { Icon(icon, null, tint = if (accent) TextColors.playing else TextColors.title) },
+        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 4.dp),
+        leadingContent = { Icon(icon, null, tint = if (danger || accent) color else TextColors.info) },
         headlineContent = { Text(label) },
+        supportingContent = sub?.let { { Text(it) } },
+        trailingContent = if (chevron) { { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextColors.info) } } else null,
         colors = ListItemDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            headlineColor = if (accent) TextColors.playing else TextColors.title,
+            containerColor = Color.Transparent,
+            headlineColor = color,
+            supportingColor = TextColors.info,
         ),
     )
 }

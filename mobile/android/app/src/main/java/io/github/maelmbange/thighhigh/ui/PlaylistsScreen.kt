@@ -26,6 +26,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material.icons.automirrored.filled.KeyboardTab
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
@@ -172,7 +185,7 @@ private fun PlaylistGrid(
     fun tileAt(position: Offset) = grid.layoutInfo.visibleItemsInfo.firstOrNull { item ->
         val x = position.x - item.offset.x
         val y = position.y - item.offset.y
-        item.key != "new" && x in 0f..item.size.width.toFloat() && y in 0f..item.size.height.toFloat()
+        item.key is String && item.key != "new" && item.key != "hint" && x in 0f..item.size.width.toFloat() && y in 0f..item.size.height.toFloat()
     }
 
     fun finish() {
@@ -233,31 +246,53 @@ private fun PlaylistGrid(
         },
         state = grid,
         contentPadding = PaddingValues(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "new") {
-            Column(
-                Modifier.clickable { naming = true },
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        // "Nouvelle playlist" across the grid, as a dashed card in the cover's color.
+        item(key = "new", span = { GridItemSpan(maxLineSpan) }) {
+            val accent = MaterialTheme.colorScheme.primary
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(accent.copy(alpha = 0.10f))
+                    .drawBehind {
+                        drawRoundRect(
+                            accent.copy(alpha = 0.55f),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(18.dp.toPx()),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                1.5.dp.toPx(),
+                                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())),
+                            ),
+                        )
+                    }
+                    .clickable { naming = true }
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(2.dp, TextColors.playing.copy(alpha = 0.5f), RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.Add, null, Modifier.size(40.dp), tint = TextColors.playing)
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(accent), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Add, null, tint = MaterialTheme.colorScheme.onPrimary)
                 }
                 Text(
                     stringResource(R.string.playlist_new),
-                    color = TextColors.playing,
+                    Modifier.padding(start = 14.dp),
+                    color = TextColors.title,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+        if (order.size > 1) {
+            item(key = "hint", span = { GridItemSpan(maxLineSpan) }) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
+                    Icon(Icons.Default.PanTool, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        stringResource(R.string.playlists_arrange_hint),
+                        Modifier.padding(start = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextColors.info,
+                    )
+                }
             }
         }
         items(order, key = { it.id }) { playlist ->
@@ -273,21 +308,27 @@ private fun PlaylistGrid(
                                 translationX = finger.x - grab.x - tile.offset.x
                                 translationY = finger.y - grab.y - tile.offset.y
                             }
-                            scaleX = 1.06f
-                            scaleY = 1.06f
+                            scaleX = 1.04f
+                            scaleY = 1.04f
+                            rotationZ = 3f
                             shadowElevation = 16.dp.toPx()
-                            shape = RoundedCornerShape(16.dp)
+                            shape = RoundedCornerShape(20.dp)
                         }
                     }
                     .testTag("playlistTile"),
             ) {
-                val side = maxWidth
+                val side = maxWidth - 20.dp
                 Column(
-                    // The press of a drag (or of the long press) isn't a tap.
-                    Modifier.clickable { if (dragged == null) onOpen(playlist) },
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .then(if (lifted) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp)) else Modifier)
+                        // The press of a drag (or of the long press) isn't a tap.
+                        .clickable { if (dragged == null) onOpen(playlist) }
+                        .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    PlaylistCover(playlist.trackIds.filter { it in inLibrary }, side, corner = 16.dp)
+                    PlaylistCover(playlist.trackIds.filter { it in inLibrary }, side, corner = 14.dp)
                     Column {
                         Text(playlist.name, color = TextColors.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
@@ -378,68 +419,63 @@ fun PlaylistDetail(
     title: String = playlist.name,
     editable: Boolean = true,
     empty: String = stringResource(R.string.playlist_empty),
-    icon: @Composable () -> Unit = { PlaylistCover(tracks.map { it.id }, 56.dp, corner = 10.dp) },
+    icon: @Composable () -> Unit = { PlaylistCover(tracks.map { it.id }, 148.dp, corner = 28.dp) },
 ) {
     var menu by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
-            icon()
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = TextColors.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    pluralStringResource(R.plurals.track_count, tracks.size, tracks.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextColors.info,
-                )
-            }
-            if (editable) Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = { menu = false; renaming = true })
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.playlist_delete), color = DeleteRed) },
-                        onClick = { menu = false; deleting = true },
+    val primary = MaterialTheme.colorScheme.primary
+    val minutes = remember(tracks) { (tracks.sumOf { it.duration?.inWholeSeconds ?: 0L } / 60).toInt() }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize()) {
+            // The cover large in the middle, over a glow of the cover's color.
+            item {
+                Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
+                    Box(
+                        Modifier.padding(top = 12.dp).size(220.dp)
+                            .background(Brush.radialGradient(listOf(primary.copy(alpha = 0.38f), Color.Transparent)), CircleShape),
                     )
+                    Column(Modifier.padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        icon()
+                        Text(
+                            title,
+                            Modifier.padding(top = 14.dp, start = 24.dp, end = 24.dp),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TextColors.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            pluralStringResource(R.plurals.track_count, tracks.size, tracks.size) +
+                                if (minutes > 0) " · " + stringResource(R.string.playlist_minutes, minutes) else "",
+                            Modifier.padding(top = 4.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextColors.info,
+                        )
+                    }
                 }
             }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Button(onClick = { onPlay(tracks, tracks.first()) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.PlayArrow, null)
-                Text(stringResource(R.string.play), Modifier.padding(start = 6.dp))
-            }
-            FilledTonalButton(onClick = { onShuffle(tracks) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f)) {
-                Icon(Icons.Default.Shuffle, null)
-                Text(stringResource(R.string.shuffle_play), Modifier.padding(start = 6.dp))
-            }
-        }
-        LazyColumn(Modifier.fillMaxSize()) {
+            // Lecture, Aléatoire, and + to add tracks.
             item {
-                ListItem(
-                    modifier = Modifier.clickable { picking = true },
-                    leadingContent = {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Add, null, tint = TextColors.playing)
-                        }
-                    },
-                    headlineContent = {
-                        Text(stringResource(R.string.playlist_add_tracks), color = TextColors.playing, fontWeight = FontWeight.SemiBold)
-                    },
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(onClick = { onPlay(tracks, tracks.first()) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f).height(48.dp)) {
+                        Icon(Icons.Default.PlayArrow, null)
+                        Text(stringResource(R.string.play), Modifier.padding(start = 6.dp))
+                    }
+                    FilledTonalButton(onClick = { onShuffle(tracks) }, enabled = tracks.isNotEmpty(), modifier = Modifier.weight(1f).height(48.dp)) {
+                        Icon(Icons.Default.Shuffle, null, tint = primary)
+                        Text(stringResource(R.string.shuffle_play), Modifier.padding(start = 6.dp))
+                    }
+                    FilledTonalIconButton(onClick = { picking = true }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Add, stringResource(R.string.playlist_add_tracks), tint = primary)
+                    }
+                }
             }
             if (tracks.isEmpty()) {
                 item {
@@ -450,6 +486,13 @@ fun PlaylistDetail(
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextColors.info,
                     )
+                }
+            } else {
+                item {
+                    Row(Modifier.padding(start = 20.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardTab, null, Modifier.size(14.dp).graphicsLayer { scaleX = -1f }, tint = TextColors.info)
+                        Text(stringResource(R.string.playlist_swipe_hint), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodySmall, color = TextColors.info)
+                    }
                 }
             }
             items(tracks, key = { it.id }) { track ->
@@ -466,6 +509,28 @@ fun PlaylistDetail(
                             onLongClick = { onTrackLongClick(track) },
                         ) { onPlay(tracks, track) }
                     }
+                }
+            }
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+        // Back and the menu float over the top of the page.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
+            Spacer(Modifier.weight(1f))
+            if (editable) Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.rename)) },
+                        leadingIcon = { Icon(Icons.Default.Edit, null) },
+                        onClick = { menu = false; renaming = true },
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.playlist_delete), color = DeleteRed) },
+                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = DeleteRed) },
+                        onClick = { menu = false; deleting = true },
+                    )
                 }
             }
         }

@@ -357,3 +357,18 @@ fun FavoritesIcon(size: Int = 56) {
         Icon(Icons.Default.Favorite, null, tint = MaterialTheme.colorScheme.primary)
     }
 }
+
+/** The favorites' large tile at the top of their page: a white heart on the cover's color. */
+@Composable
+fun FavoritesHero(size: Int = 148) {
+    val primary = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape((size * 0.19f).dp))
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(primary, lerp(primary, Color.Black, 0.45f)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Default.Favorite, null, Modifier.size((size * 0.43f).dp), tint = Color.White)
+    }
+}

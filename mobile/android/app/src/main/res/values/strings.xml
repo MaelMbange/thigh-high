@@ -102,6 +102,12 @@
     <string name="filter_order_count">Plus de morceaux</string>
     <string name="filter_no_match">Aucun résultat.</string>
     <string name="more">Plus d\'options</string>
+    <string name="track_actions_for">Actions pour %1$s</string>
+    <string name="playlist_swipe_hint">Glisse un morceau vers la gauche pour le retirer</string>
+    <string name="playlist_minutes">%1$d min</string>
+    <string name="hide">Masquer</string>
+    <string name="filter_all">Tous</string>
+    <string name="playlists_arrange_hint">Appui long sur une playlist, puis glisse pour la ranger</string>
     <string name="detect_genres">Détecter les genres manquants</string>
     <string name="genre_scan_running">Détection des genres : %1$d / %2$d</string>
     <string name="cancel">Annuler</string>
@@ -119,6 +125,9 @@
     <string name="add_to_queue">Ajouter à la file d\'attente</string>
     <string name="add_to_playlist">Ajouter à une playlist</string>
     <string name="remove_from_playlist">Retirer de cette playlist</string>
+    <string name="remove_from_named">Retirer de « %1$s »</string>
+    <string name="play_next_after">Juste après %1$s</string>
+    <string name="use_as_theme_hint">Les couleurs de cette pochette partout</string>
     <string name="queued_next">Sera lu ensuite</string>
     <string name="queued_last">Ajouté à la file d\'attente</string>
     <string name="playlist_added">Ajouté à « %1$s »</string>
@@ -161,6 +170,26 @@
     <plurals name="download_links">
         <item quantity="one">%1$d lien</item>
         <item quantity="other">%1$d liens</item>
+    </plurals>
+    <plurals name="tracks_of">
+        <item quantity="one">%1$d sur %2$d morceau</item>
+        <item quantity="other">%1$d sur %2$d morceaux</item>
+    </plurals>
+    <plurals name="filter_count_artist">
+        <item quantity="one">%1$d artiste</item>
+        <item quantity="other">%1$d artistes</item>
+    </plurals>
+    <plurals name="filter_count_genre">
+        <item quantity="one">%1$d genre</item>
+        <item quantity="other">%1$d genres</item>
+    </plurals>
+    <plurals name="filter_count_album">
+        <item quantity="one">%1$d album</item>
+        <item quantity="other">%1$d albums</item>
+    </plurals>
+    <plurals name="filter_results">
+        <item quantity="one">%1$d résultat</item>
+        <item quantity="other">%1$d résultats</item>
     </plurals>
     <plurals name="track_count">
         <item quantity="one">%1$d morceau</item>
@@ -217,6 +246,17 @@
     <string name="cast_waiting">En attente de musique…</string>
     <string name="cast_stop_listening">Arrêter l\'écoute</string>
     <string name="cast_switch_channel">Changer de canal</string>
+    <string name="cast_now_title">Ce que tu diffuserais</string>
+    <string name="cast_now_sent">Son · pochette · paroles</string>
+    <string name="cast_name_visible">Nom visible</string>
+    <string name="cast_name_will_appear">Nom que verront les autres</string>
+    <string name="cast_copy_code">Copier le code</string>
+    <string name="cast_radios_side">écoutables sans te suivre</string>
+    <string name="cast_searching_short">Recherche sur le Wi-Fi…</string>
+    <string name="cast_searching_hint">Diffusions et jams des appareils du réseau</string>
+    <string name="cast_found">Trouvés · %1$d</string>
+    <string name="cast_kind_broadcast">Diffusion</string>
+    <string name="cast_live">En direct</string>
     <string name="cast_devices_title">Appareils</string>
     <string name="cast_devices_none">Aucun appareil pour l\'instant.</string>
     <string name="cast_device_paired">Appairé</string>
@@ -238,7 +278,6 @@
     <string name="cast_radios_none">Crée une playlist pour pouvoir la diffuser comme radio.</string>
     <string name="cast_radio_tracks">%1$d morceaux</string>
     <string name="cast_radio_listeners">%1$d morceaux · %2$d à l\'écoute</string>
-    <string name="cast_live">En direct</string>
     <string name="cast_stop">Arrêter</string>
     <string name="cast_notif_listening">En écoute de %1$s</string>
     <string name="cast_notif_broadcasting">Diffusion en cours</string>

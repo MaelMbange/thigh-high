@@ -1,5 +1,15 @@
 package io.github.maelmbange.thighhigh.ui
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
@@ -133,6 +143,9 @@ fun CastScreen(
     onJamPause: () -> Unit = {},
     /** This phone's name on the network. */
     deviceName: String = "",
+    /** The track playing here, shown as what would be broadcast. */
+    now: Track? = null,
+    nowCover: Bitmap? = null,
 ) {
     // Listening takes the whole screen: the player's, without its controls.
     if (ui is CastUi.Listening) {
@@ -171,9 +184,31 @@ fun CastScreen(
         return
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        val glow = androidx.compose.ui.graphics.Brush.verticalGradient(0f to barTint(), 0.4f to MaterialTheme.colorScheme.background)
+        Column(Modifier.fillMaxSize().background(glow).navigationBarsPadding()) {
             TopAppBar(
-                title = { Text(stringResource(R.string.cast), color = TextColors.title) },
+                title = {
+                    Column {
+                        Text(
+                            stringResource(if (ui is CastUi.Browsing || ui is CastUi.AskingCode || ui is CastUi.Connecting) R.string.cast_listen else R.string.cast),
+                            color = TextColors.title,
+                        )
+                        // While broadcasting: a live dot and the track heard.
+                        if (ui is CastUi.Broadcasting) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                                Text(
+                                    stringResource(R.string.cast_live) + (now?.let { " · ${it.title}" } ?: ""),
+                                    Modifier.padding(start = 6.dp),
+                                    color = TextColors.info,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                },
                 navigationIcon = {
                     // Within a step, back does what its "Annuler" does.
                     IconButton(
@@ -186,7 +221,7 @@ fun CastScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = barTint()),
             )
             notice?.let {
                 Text(
@@ -206,7 +241,7 @@ fun CastScreen(
                 modifier = Modifier.fillMaxSize(),
             ) { state ->
                 when (state) {
-                    CastUi.Idle -> Choice(onBroadcast, onListen, onJam)
+                    CastUi.Idle -> Choice(onBroadcast, onListen, onJam, now, nowCover)
                     is CastUi.ReadyToBroadcast if state.jam ->
                         JamStart(state, onSetOpen, onStart = { jamSettings = false; onStartBroadcast() }, onJoin = onListen)
                     is CastUi.ReadyToBroadcast, is CastUi.Broadcasting ->
@@ -244,77 +279,143 @@ private fun noticeText(notice: CastNotice): String = stringResource(
     }
 )
 
-/** The two big buttons. */
+/** A rounded card on the dark background, the block every Diffusion section sits in. */
 @Composable
-private fun Choice(onBroadcast: () -> Unit, onListen: () -> Unit, onJam: () -> Unit) {
+private fun CastCard(modifier: Modifier = Modifier, padding: androidx.compose.ui.unit.Dp = 16.dp, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-    ) {
-        Text(stringResource(R.string.cast_intro), color = TextColors.info, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        BigButton(Icons.Default.Podcasts, stringResource(R.string.cast_broadcast), stringResource(R.string.cast_broadcast_hint), onBroadcast)
-        BigButton(Icons.Default.Headphones, stringResource(R.string.cast_listen), stringResource(R.string.cast_listen_hint), onListen)
-        BigButton(Icons.Default.Groups, stringResource(R.string.jam), stringResource(R.string.jam_hint), onJam)
-        Text(
-            stringResource(R.string.cast_privacy),
-            color = TextColors.info,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(padding),
+        content = content,
+    )
 }
 
+/** A square tile holding an icon, tinted by the cover: filled for the main action. */
 @Composable
-private fun BigButton(icon: ImageVector, title: String, hint: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            Spacer(Modifier.width(20.dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
-                Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-        }
-    }
+private fun IconTile(icon: ImageVector, filled: Boolean = false, size: Int = 48) {
+    val primary = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.size(size.dp).clip(RoundedCornerShape((size / 3.4f).dp)).background(if (filled) primary else primary.copy(alpha = 0.18f)),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, Modifier.size((size / 2).dp), tint = if (filled) MaterialTheme.colorScheme.onPrimary else primary) }
 }
 
+/** A small primary title above a section, with an optional hint on the right. */
 @Composable
-private fun OpenSwitch(open: Boolean, onSetOpen: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { onSetOpen(!open) }
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(if (open) Icons.Default.LockOpen else Icons.Default.Lock, null, tint = MaterialTheme.colorScheme.secondary)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            // On: open to everyone. Off: a code is asked.
-            Text(
-                stringResource(if (open) R.string.cast_open else R.string.cast_mode_code),
-                color = TextColors.title,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            // Says plainly what the switch does in its current position.
-            Text(
-                stringResource(if (open) R.string.cast_open_no_code else R.string.cast_open_needs_code),
-                color = TextColors.info,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Switch(open, onCheckedChange = onSetOpen, modifier = Modifier.testTag("castOpen"))
+private fun SectionLabel(text: String, hint: String? = null, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        if (hint != null) Text(hint, color = TextColors.info, style = MaterialTheme.typography.bodySmall)
     }
 }
 
 /**
- * Diffuser, before and after the start: who may listen, then an explicit
- * start; once running, the code, who listens and the paired devices appear
- * below the same header.
+ * The first page: what would be broadcast (the track playing), then three
+ * cards (Diffuser as the main one, S'abonner, Jam) and the privacy line.
+ */
+@Composable
+private fun Choice(onBroadcast: () -> Unit, onListen: () -> Unit, onJam: () -> Unit, now: Track?, nowCover: Bitmap?) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        if (now != null) {
+            SectionLabel(stringResource(R.string.cast_now_title), modifier = Modifier.padding(top = 0.dp))
+            CastCard(padding = 14.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TrackThumb(now.id, size = 76.dp)
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(now.title, color = TextColors.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(now.artist.orEmpty(), color = TextColors.artist, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = TextColors.info)
+                            Text(stringResource(R.string.cast_now_sent), Modifier.padding(start = 4.dp), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    PlayingBars(animate = true, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        Text(
+            stringResource(R.string.cast_intro),
+            Modifier.padding(start = 4.dp, end = 4.dp, top = 16.dp, bottom = 16.dp),
+            color = TextColors.info,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OptionCard(Icons.Default.Podcasts, stringResource(R.string.cast_broadcast), stringResource(R.string.cast_broadcast_hint), primary = true, onClick = onBroadcast)
+            OptionCard(Icons.Default.Headphones, stringResource(R.string.cast_listen), stringResource(R.string.cast_listen_hint), onClick = onListen)
+            OptionCard(Icons.Default.Groups, stringResource(R.string.jam), stringResource(R.string.jam_hint), onClick = onJam)
+        }
+        Row(
+            Modifier.padding(top = 16.dp, bottom = 24.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconTile(Icons.Default.Lock, size = 32)
+            Text(stringResource(R.string.cast_privacy), Modifier.padding(start = 12.dp), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun OptionCard(icon: ImageVector, title: String, hint: String, primary: Boolean = false, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = if (primary) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceContainer, accent, 0.14f) else MaterialTheme.colorScheme.surfaceContainer,
+        border = if (primary) androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.35f)) else null,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, filled = primary, size = 52)
+            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = TextColors.title, fontWeight = FontWeight.SemiBold)
+                Text(hint, style = MaterialTheme.typography.bodyMedium, color = TextColors.info)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextColors.info)
+        }
+    }
+}
+
+/**
+ * Ouverte / Avec code, side by side. The tag sits on the choice not taken,
+ * so a tap on it is the switch.
+ */
+@Composable
+private fun OpenChoice(open: Boolean, onSetOpen: (Boolean) -> Unit) {
+    val options = listOf(true to R.string.cast_open, false to R.string.cast_mode_code)
+    val shape = RoundedCornerShape(24.dp)
+    Row(Modifier.fillMaxWidth().height(48.dp).clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)) {
+        options.forEachIndexed { i, (value, label) ->
+            val selected = open == value
+            Row(
+                Modifier.weight(1f).fillMaxSize()
+                    .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else Color.Transparent)
+                    .then(if (i > 0) Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant) else Modifier)
+                    .clickable { onSetOpen(value) }
+                    .then(if (!selected) Modifier.testTag("castOpen") else Modifier),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    if (selected) Icons.Default.Check else if (value) Icons.Default.Public else Icons.Default.Lock,
+                    null,
+                    Modifier.size(18.dp),
+                    tint = if (selected) MaterialTheme.colorScheme.primary else TextColors.info,
+                )
+                Text(stringResource(label), Modifier.padding(start = 8.dp), color = TextColors.title, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+    Text(
+        stringResource(if (open) R.string.cast_open_no_code else R.string.cast_open_needs_code),
+        Modifier.padding(top = 8.dp, start = 4.dp),
+        color = TextColors.info,
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+/**
+ * Diffuser, before and after the start. One card holds the visible name,
+ * Ouverte / Avec code and, once running, the code to give. Then who
+ * listens, the radios, and the start or stop button fixed at the bottom.
  */
 @Composable
 private fun Broadcast(
@@ -333,65 +434,80 @@ private fun Broadcast(
     val name = running?.name ?: (state as CastUi.ReadyToBroadcast).name
     val open = running?.open ?: (state as CastUi.ReadyToBroadcast).open
     val jam = running?.jam ?: (state as CastUi.ReadyToBroadcast).jam
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(if (jam) Icons.Default.Groups else Icons.Default.Podcasts, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
-            if (jam) {
-                Text(stringResource(R.string.jam_explain), color = TextColors.info, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-            }
-            Text(
-                stringResource(if (running != null) R.string.cast_visible_as else R.string.cast_will_appear_as, name),
-                color = TextColors.title,
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
-            if (running != null && !running.visible) {
-                Text(stringResource(R.string.cast_not_visible), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
-            }
-            OpenSwitch(open, onSetOpen)
-            if (running != null) {
-                if (!open) {
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer).padding(16.dp).testTag("castCode"),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).animateContentSize()) {
+            CastCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(if (jam) Icons.Default.Groups else Icons.Default.Podcasts, size = 44)
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(
+                            stringResource(if (running != null) R.string.cast_name_visible else R.string.cast_name_will_appear),
+                            color = TextColors.info,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(name, color = TextColors.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (jam) {
+                    Text(stringResource(R.string.jam_explain), Modifier.padding(top = 12.dp), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                }
+                if (running != null && !running.visible) {
+                    Text(stringResource(R.string.cast_not_visible), Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.height(16.dp))
+                OpenChoice(open, onSetOpen)
+                if (running != null && !open) {
+                    Row(
+                        Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)
+                            .testTag("castCode"),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            stringResource(R.string.cast_code_label),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        Text(
-                            running.code.chunked(3).joinToString(" "),
-                            fontSize = 44.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 4.sp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.cast_code_label), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                running.code.chunked(3).joinToString(" "),
+                                fontSize = 40.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 4.sp,
+                                color = TextColors.title,
+                            )
+                        }
+                        IconButton(
+                            onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(running.code)) },
+                            modifier = Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                        ) { Icon(Icons.Default.ContentCopy, stringResource(R.string.cast_copy_code), tint = MaterialTheme.colorScheme.primary) }
                     }
                 }
             }
             if (!hasTrack && !jam) {
-                Text(stringResource(R.string.cast_play_something), color = TextColors.info, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.cast_play_something), Modifier.padding(top = 12.dp, start = 4.dp), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
             }
-            if (!jam) RadioList(radios, running?.listeners, onSetRadio)
             if (running != null) DeviceList(running.paired, running.listeners, onForgetPaired, onForgetAll)
+            if (!jam) RadioList(radios, running?.listeners, onSetRadio)
+            Spacer(Modifier.height(12.dp))
         }
-        if (running != null) {
-            if (jam) {
-                Button(onClick = onBackToJam, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.jam_back)) }
-                OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.jam_stop)) }
+        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (running != null) {
+                if (jam) {
+                    Button(onClick = onBackToJam, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(stringResource(R.string.jam_back)) }
+                }
+                OutlinedButton(
+                    onClick = onStop,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, DeleteRed.copy(alpha = 0.6f)),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(containerColor = DeleteRed.copy(alpha = 0.08f), contentColor = DeleteRed),
+                ) {
+                    Icon(Icons.Default.Stop, null, Modifier.size(20.dp))
+                    Text(stringResource(if (jam) R.string.jam_stop else R.string.cast_stop_broadcast), Modifier.padding(start = 8.dp))
+                }
             } else {
-                Button(onClick = onStop, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.cast_stop_broadcast)) }
-            }
-        } else {
-            // No "Annuler" here: the back arrow leaves without broadcasting.
-            Button(onClick = onStart, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("castStart")) {
-                Text(stringResource(if (jam) R.string.jam_start else R.string.cast_start_broadcast))
+                // No "Annuler" here: the back arrow leaves without broadcasting.
+                Button(onClick = onStart, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("castStart")) {
+                    Icon(if (jam) Icons.Default.PlayArrow else Icons.Default.Podcasts, null, Modifier.size(20.dp))
+                    Text(stringResource(if (jam) R.string.jam_start else R.string.cast_start_broadcast), Modifier.padding(start = 8.dp))
+                }
             }
         }
     }
@@ -493,35 +609,29 @@ private fun JamStart(state: CastUi.ReadyToBroadcast, onSetOpen: (Boolean) -> Uni
  */
 @Composable
 private fun RadioList(radios: List<RadioOption>, listening: List<CastListener>?, onSetRadio: (String, Boolean) -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = 8.dp)) {
-        Text(
-            stringResource(R.string.cast_radios_title),
-            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            color = TextColors.title,
-            style = MaterialTheme.typography.titleSmall,
-        )
+    SectionLabel(stringResource(R.string.cast_radios_title), stringResource(R.string.cast_radios_side))
+    CastCard(padding = 0.dp) {
         Text(
             stringResource(if (radios.isEmpty()) R.string.cast_radios_none else R.string.cast_radios_hint),
-            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
             color = TextColors.info,
             style = MaterialTheme.typography.bodySmall,
         )
         radios.forEach { radio ->
             val heard = listening?.count { it.radio == radio.name && radio.on } ?: 0
             Row(
-                Modifier.fillMaxWidth().height(56.dp)
+                Modifier.fillMaxWidth().height(64.dp)
                     .clickable(enabled = radio.trackCount > 0) { onSetRadio(radio.playlistId, !radio.on) }
-                    .padding(start = 16.dp, end = 16.dp).testTag("castRadioRow"),
+                    .padding(start = 14.dp, end = 14.dp).testTag("castRadioRow"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.Radio, null, tint = if (heard > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
+                IconTile(Icons.Default.Radio, filled = heard > 0, size = 44)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(radio.name, color = TextColors.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         if (heard > 0) stringResource(R.string.cast_radio_listeners, radio.trackCount, heard)
                         else stringResource(R.string.cast_radio_tracks, radio.trackCount),
-                        color = if (heard > 0) TextColors.genre else TextColors.info,
+                        color = TextColors.info,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -533,6 +643,7 @@ private fun RadioList(radios: List<RadioOption>, listening: List<CastListener>?,
                 )
             }
         }
+        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -551,17 +662,15 @@ private fun DeviceList(
     val listeningIds = listening.mapNotNull { it.pairedId }.toSet()
     val radioOf = listening.filter { it.pairedId != null }.associate { it.pairedId to it.radio }
     val guests = listening.filter { it.pairedId == null || paired.none { p -> p.id == it.pairedId } }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = 8.dp)) {
-        Text(
-            stringResource(R.string.cast_devices_title),
-            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            color = TextColors.title,
-            style = MaterialTheme.typography.titleSmall,
-        )
+    SectionLabel(
+        stringResource(R.string.cast_devices_title) + if (listening.isNotEmpty()) " · ${listening.size}" else "",
+        if (paired.isNotEmpty()) null else null,
+    )
+    CastCard(padding = 0.dp) {
         if (paired.isEmpty() && guests.isEmpty()) {
             Text(
                 stringResource(R.string.cast_devices_none),
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.padding(16.dp),
                 color = TextColors.info,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -576,6 +685,7 @@ private fun DeviceList(
                     else -> stringResource(R.string.cast_device_paired)
                 },
                 listening = device.id in listeningIds,
+                radio = radio != null,
                 onForget = { onForget(device.id) },
             )
         }
@@ -585,11 +695,12 @@ private fun DeviceList(
                 guest.radio?.let { stringResource(R.string.cast_device_listening_radio_open, it) }
                     ?: stringResource(R.string.cast_device_listening_open),
                 listening = true,
+                radio = guest.radio != null,
                 onForget = null,
             )
         }
         if (paired.isNotEmpty()) {
-            TextButton(onClick = onForgetAll, modifier = Modifier.padding(horizontal = 8.dp).testTag("castForgetAll")) {
+            TextButton(onClick = onForgetAll, modifier = Modifier.padding(horizontal = 6.dp).testTag("castForgetAll")) {
                 Text(stringResource(R.string.cast_forget_all))
             }
         }
@@ -597,59 +708,118 @@ private fun DeviceList(
 }
 
 @Composable
-private fun DeviceRow(name: String, status: String, listening: Boolean, onForget: (() -> Unit)?) {
+private fun DeviceRow(name: String, status: String, listening: Boolean, radio: Boolean, onForget: (() -> Unit)?) {
     Row(
-        Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 4.dp).testTag("castDeviceRow"),
+        Modifier.fillMaxWidth().height(60.dp).padding(start = 14.dp, end = 4.dp).testTag("castDeviceRow"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Default.Smartphone, null, tint = if (listening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Initial(name.ifEmpty { "?" }, size = 40)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(name.ifEmpty { "?" }, color = TextColors.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(status, color = if (listening) TextColors.genre else TextColors.info, style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (listening) {
+                    if (radio) Icon(Icons.Default.Radio, null, Modifier.size(13.dp), tint = TextColors.genre)
+                    else Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    status,
+                    color = when {
+                        !listening -> TextColors.info
+                        radio -> TextColors.genre
+                        else -> MaterialTheme.colorScheme.primary
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (onForget != null) {
             IconButton(onClick = onForget) {
-                Icon(Icons.Default.Delete, stringResource(R.string.cast_forget_one, name))
+                Icon(Icons.Default.Delete, stringResource(R.string.cast_forget_one, name), tint = TextColors.info)
             }
+        } else {
+            Icon(Icons.Default.Smartphone, null, Modifier.padding(end = 12.dp).size(20.dp), tint = TextColors.info)
+        }
+    }
+}
+
+/** Rings growing out of an icon, centered on it: the search is running. */
+@Composable
+private fun SearchingRings(icon: ImageVector, size: Int = 88) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "rings")
+    val phase by t.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(2400, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "phase",
+    )
+    val primary = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val center = this.center
+            for (k in 0..1) {
+                val p = (phase + k * 0.5f) % 1f
+                drawCircle(primary.copy(alpha = 0.6f * (1f - p)), radius = this.size.minDimension / 2 * (0.4f + 0.6f * p), center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            }
+        }
+        Box(Modifier.size((size * 0.5f).dp).clip(CircleShape).background(primary), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size((size * 0.25f).dp), tint = MaterialTheme.colorScheme.onPrimary)
         }
     }
 }
 
 @Composable
 private fun Browsing(ui: CastUi.Browsing, onConnect: (Found) -> Unit, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(vertical = 8.dp)) {
-        Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(12.dp))
-            Text(stringResource(R.string.cast_searching), color = TextColors.info)
-        }
-        LazyColumn(Modifier.weight(1f)) {
-            items(ui.found, key = { it.key }) { device ->
-                ListItem(
-                    headlineContent = { Text(device.name, color = TextColors.title) },
-                    supportingContent = {
-                        Text(
-                            stringResource(
-                                when {
-                                    !device.compatible -> R.string.cast_device_other_version
-                                    device.jam && device.open -> R.string.cast_device_jam_open
-                                    device.jam -> R.string.cast_device_jam_code
-                                    device.open -> R.string.cast_device_open
-                                    else -> R.string.cast_device_code
-                                }
-                            ),
-                            color = TextColors.genre,
-                        )
-                    },
-                    leadingContent = { Icon(if (device.jam) Icons.Default.Groups else Icons.Default.Podcasts, null, tint = MaterialTheme.colorScheme.primary) },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-                    modifier = Modifier.clickable { onConnect(device) }.testTag("castDevice"),
-                )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SearchingRings(Icons.Default.Wifi)
+                Column(Modifier.padding(start = 14.dp)) {
+                    Text(stringResource(R.string.cast_searching_short), color = TextColors.title, style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.cast_searching_hint), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                }
             }
+            if (ui.found.isNotEmpty()) SectionLabel(stringResource(R.string.cast_found, ui.found.size), modifier = Modifier.padding(top = 0.dp))
         }
-        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().padding(24.dp)) {
-            Text(stringResource(R.string.cast_cancel))
+        items(ui.found, key = { it.key }) { device ->
+            Surface(
+                onClick = { onConnect(device) },
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth().testTag("castDevice"),
+            ) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(if (device.jam) Icons.Default.Groups else Icons.Default.Podcasts, size = 44)
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(device.name, color = TextColors.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(if (device.jam) R.string.jam else R.string.cast_kind_broadcast),
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(" · ", color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                            if (device.compatible) {
+                                Icon(if (device.open) Icons.Default.Public else Icons.Default.Lock, null, Modifier.size(13.dp), tint = TextColors.info)
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Text(
+                                stringResource(
+                                    when {
+                                        !device.compatible -> R.string.cast_device_other_version
+                                        device.open -> R.string.cast_open
+                                        else -> R.string.cast_mode_code
+                                    }
+                                ),
+                                color = TextColors.info,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextColors.info)
+                }
+            }
         }
     }
 }
@@ -661,36 +831,62 @@ private fun Waiting(text: String, onCancel: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator()
+        SearchingRings(Icons.Default.Wifi, size = 120)
         Text(text, color = TextColors.info, textAlign = TextAlign.Center)
         OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.cast_cancel)) }
     }
 }
 
+/** Six boxes for the code; a hidden field behind them takes the digits. */
 @Composable
 private fun AskCode(ui: CastUi.AskingCode, onSubmit: (String) -> Unit, onCancel: () -> Unit) {
     var code by rememberSaveable { mutableStateOf("") }
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(stringResource(R.string.cast_enter_code, ui.name), color = TextColors.title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        OutlinedTextField(
-            value = code,
-            onValueChange = { typed -> code = typed.filter(Char::isDigit).take(6) },
-            singleLine = true,
-            textStyle = MaterialTheme.typography.headlineMedium.copy(textAlign = TextAlign.Center, letterSpacing = 6.sp),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            modifier = Modifier.width(220.dp).testTag("castCodeInput"),
-        )
-        ui.error?.let { Text(noticeText(it), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
-        Text(stringResource(R.string.cast_code_once), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.cast_cancel)) }
-            Button(onClick = { onSubmit(code) }, enabled = code.length == 6) { Text(stringResource(R.string.cast_send_code)) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.Center) {
+        CastCard(padding = 20.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Icons.Default.Lock, size = 44)
+                Column(Modifier.padding(start = 14.dp)) {
+                    Text(ui.name, color = TextColors.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.cast_enter_code, ui.name), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Box(Modifier.padding(top = 20.dp).fillMaxWidth()) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = code,
+                    onValueChange = { typed -> code = typed.filter(Char::isDigit).take(6) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.Transparent),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.Transparent),
+                    modifier = Modifier.matchParentSize().focusRequester(focus).testTag("castCodeInput"),
+                )
+                Row(Modifier.fillMaxWidth().clickable { focus.requestFocus() }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(6) { i ->
+                        val active = i == code.length
+                        Box(
+                            Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .border(if (active) 2.dp else 1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(code.getOrNull(i)?.toString() ?: "", color = TextColors.title, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+            ui.error?.let { Text(noticeText(it), Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Lock, null, Modifier.size(13.dp), tint = TextColors.info)
+                Text(stringResource(R.string.cast_code_once), Modifier.padding(start = 6.dp), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+            }
+            Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(48.dp)) { Text(stringResource(R.string.cast_cancel)) }
+                Button(onClick = { onSubmit(code) }, enabled = code.length == 6, modifier = Modifier.weight(1f).height(48.dp)) { Text(stringResource(R.string.cast_send_code)) }
+            }
         }
     }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 @Composable

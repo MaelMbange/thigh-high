@@ -230,7 +230,7 @@ private val INITIAL_COLORS = listOf(
 )
 
 @Composable
-private fun Initial(name: String, modifier: Modifier = Modifier, size: Int = 20) {
+internal fun Initial(name: String, modifier: Modifier = Modifier, size: Int = 20) {
     val color = INITIAL_COLORS[Math.floorMod(name.fold(17) { h, c -> h * 131 + c.code } ushr 3, INITIAL_COLORS.size)]
     Box(
         modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.background).padding(2.dp).clip(CircleShape).background(color),
