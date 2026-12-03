@@ -295,4 +295,30 @@
     <string name="backdrop_intensity">Intensité</string>
     <string name="backdrop_soft">Discret</string>
     <string name="backdrop_strong">Marqué</string>
+    <string name="jam_live">En direct sur le Wi-Fi</string>
+    <string name="jam_paused">En pause</string>
+    <string name="jam_code_pill">Code %1$s</string>
+    <string name="jam_open_pill">Ouvert</string>
+    <string name="jam_guest">Invité</string>
+    <string name="jam_host_name">%1$s (hôte)</string>
+    <string name="jam_you">toi</string>
+    <string name="jam_you_cap">Toi</string>
+    <string name="jam_and_others">et %1$d autres</string>
+    <string name="jam_now">EN COURS</string>
+    <string name="jam_added_by_long">ajouté par %1$s</string>
+    <string name="jam_add_tracks">Ajouter des morceaux</string>
+    <string name="jam_queue_minutes">%1$d min</string>
+    <plurals name="jam_queue_count">
+        <item quantity="one">%1$d morceau</item>
+        <item quantity="other">%1$d morceaux</item>
+    </plurals>
+    <string name="jam_together">Écouter ensemble</string>
+    <string name="jam_together_hint">Chacun ajoute ses morceaux à une file commune. La musique est jouée pour tous, sur le même Wi-Fi.</string>
+    <string name="jam_who_joins">Qui peut rejoindre</string>
+    <string name="jam_open_hint">Tout le monde sur le Wi-Fi peut rejoindre, sans code.</string>
+    <string name="jam_code_hint">Les invités devront taper un code à 6 chiffres.</string>
+    <string name="jam_visible_as">Visible sous le nom « %1$s »</string>
+    <string name="jam_join_title">Rejoindre un jam</string>
+    <string name="jam_join_search">Chercher sur le réseau</string>
+    <string name="jam_join_hint">Les jams et diffusions à proximité</string>
 </resources>

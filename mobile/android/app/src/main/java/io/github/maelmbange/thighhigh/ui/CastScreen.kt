@@ -1,5 +1,15 @@
 package io.github.maelmbange.thighhigh.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Wifi
 import android.app.Activity
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
@@ -121,11 +131,16 @@ fun CastScreen(
     onJamRemove: (Int) -> Unit = {},
     onJamSkip: () -> Unit = {},
     onJamPause: () -> Unit = {},
+    /** This phone's name on the network. */
+    deviceName: String = "",
 ) {
     // Listening takes the whole screen: the player's, without its controls.
     if (ui is CastUi.Listening) {
         val jam = ui.jam?.let { pool ->
-            JamControls(pool, ui.sending, library, host = false, paused = !ui.playing, onAdd = onJamAdd, onRemove = onJamRemove)
+            JamControls(
+                pool, ui.sending, library, host = false, paused = !ui.playing, onAdd = onJamAdd, onRemove = onJamRemove,
+                me = deviceName, people = pool.entries.map { it.addedBy } + deviceName,
+            )
         }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Listening(ui, heardMs, onStopListening, onSwitchChannel, onTune, pulseSource, jam)
@@ -148,6 +163,8 @@ fun CastScreen(
                     ui.pool, 0, library, host = true, paused = ui.jamPaused,
                     onAdd = onJamAdd, onRemove = onJamRemove, onSkip = onJamSkip, onTogglePause = onJamPause,
                     onSettings = { jamSettings = true },
+                    me = ui.name, people = ui.listeners.map { it.name },
+                    code = ui.code.takeIf { !ui.open },
                 ),
             )
         }
@@ -190,6 +207,8 @@ fun CastScreen(
             ) { state ->
                 when (state) {
                     CastUi.Idle -> Choice(onBroadcast, onListen, onJam)
+                    is CastUi.ReadyToBroadcast if state.jam ->
+                        JamStart(state, onSetOpen, onStart = { jamSettings = false; onStartBroadcast() }, onJoin = onListen)
                     is CastUi.ReadyToBroadcast, is CastUi.Broadcasting ->
                         Broadcast(
                             state, hasTrack, onSetOpen,
@@ -373,6 +392,96 @@ private fun Broadcast(
             // No "Annuler" here: the back arrow leaves without broadcasting.
             Button(onClick = onStart, modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("castStart")) {
                 Text(stringResource(if (jam) R.string.jam_start else R.string.cast_start_broadcast))
+            }
+        }
+    }
+}
+
+/**
+ * Starting a jam: two lines on what it is, who may join (open or with a
+ * code), the name others will see, then "Lancer le jam". Below, a way to
+ * join someone else's jam instead.
+ */
+@Composable
+private fun JamStart(state: CastUi.ReadyToBroadcast, onSetOpen: (Boolean) -> Unit, onStart: () -> Unit, onJoin: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(20.dp),
+        ) {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Default.Groups, null, tint = MaterialTheme.colorScheme.primary) }
+            Text(
+                stringResource(R.string.jam_together),
+                Modifier.padding(top = 14.dp),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = TextColors.title,
+            )
+            Text(stringResource(R.string.jam_together_hint), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = TextColors.info)
+
+            Text(stringResource(R.string.jam_who_joins), Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleSmall, color = TextColors.title)
+            val options = listOf(true to R.string.cast_open, false to R.string.cast_mode_code)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 10.dp).testTag("castOpen")) {
+                options.forEachIndexed { i, (open, label) ->
+                    SegmentedButton(
+                        selected = state.open == open,
+                        onClick = { onSetOpen(open) },
+                        shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                        icon = { Icon(if (open) Icons.Default.LockOpen else Icons.Default.Lock, null, Modifier.size(18.dp)) },
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                            activeContentColor = MaterialTheme.colorScheme.primary,
+                            inactiveContainerColor = Color.Transparent,
+                        ),
+                        label = { Text(stringResource(label)) },
+                    )
+                }
+            }
+            Text(
+                stringResource(if (state.open) R.string.jam_open_hint else R.string.jam_code_hint),
+                Modifier.padding(top = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = TextColors.info,
+            )
+            Row(
+                Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Wifi, null, Modifier.size(18.dp), tint = TextColors.info)
+                Text(
+                    stringResource(R.string.jam_visible_as, state.name),
+                    Modifier.padding(start = 10.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextColors.info,
+                )
+            }
+            Button(onClick = onStart, modifier = Modifier.fillMaxWidth().padding(top = 18.dp).height(48.dp).testTag("castStart")) {
+                Icon(Icons.Default.PlayArrow, null)
+                Text(stringResource(R.string.jam_start), Modifier.padding(start = 6.dp))
+            }
+        }
+        Text(
+            stringResource(R.string.jam_join_title),
+            Modifier.padding(start = 4.dp, top = 24.dp, bottom = 8.dp),
+            style = MaterialTheme.typography.titleMedium,
+            color = TextColors.title,
+        )
+        Surface(
+            onClick = onJoin,
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(stringResource(R.string.jam_join_search), color = TextColors.title, style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.jam_join_hint), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextColors.info)
             }
         }
     }

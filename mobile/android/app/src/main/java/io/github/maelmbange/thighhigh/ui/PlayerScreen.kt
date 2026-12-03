@@ -997,6 +997,10 @@ internal fun LivePlayerScreen(
     /** Set for a jam: its pool, and adding, taking off, skipping. */
     jam: JamControls? = null,
 ) {
+    if (jam != null) {
+        JamScreen(from, track, playing, positionMs, jam, onStop)
+        return
+    }
     val palette = LocalThemeLock.current ?: track?.palette ?: CoverPalette.Default
     var poolOpen by rememberSaveable { mutableStateOf(false) }
     var picking by rememberSaveable { mutableStateOf(false) }
@@ -1179,4 +1183,10 @@ class JamControls(
     val onTogglePause: () -> Unit = {},
     /** The host's code and devices; null for a guest. */
     val onSettings: (() -> Unit)? = null,
+    /** This phone's name on the network: its tracks show "toi". */
+    val me: String = "",
+    /** Who is in the jam (the host adds itself). */
+    val people: List<String> = emptyList(),
+    /** The host's pairing code, null when the jam is open. */
+    val code: String? = null,
 )

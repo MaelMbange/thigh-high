@@ -649,6 +649,7 @@ class MainActivity : ComponentActivity() {
                 onJamRemove = cast::jamRemove,
                 onJamSkip = cast::jamSkip,
                 onJamPause = cast::jamTogglePause,
+                deviceName = cast.deviceName,
             )
         }
     }
