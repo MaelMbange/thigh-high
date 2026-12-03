@@ -266,7 +266,6 @@
     <string name="cast_device_jam_code">jam · avec code</string>
     <string name="cast_device_listening_radio_open">À l\'écoute de « %1$s » (ouvert)</string>
     <string name="app_icon_title">Icône de l\'application</string>
-    <string name="app_icon_hint">Celle de l\'écran d\'accueil. Le changement prend quelques secondes ; un raccourci déjà posé peut disparaître, il suffit de le remettre.</string>
     <string name="app_icon_set">Icône « %1$s » appliquée</string>
     <string name="app_icon_night">Bleu nuit</string>
     <string name="app_icon_black">Noir doux</string>
@@ -274,4 +273,26 @@
     <string name="app_icon_pink">Rose poudré</string>
     <string name="app_icon_sky">Bleu ciel</string>
     <string name="app_icon_gradient">Dégradé</string>
+    <string name="app_icon_short">Celle de l\'écran d\'accueil et du lanceur</string>
+    <string name="app_icon_note">Le changement prend quelques secondes. Un raccourci déjà posé sur l\'écran d\'accueil peut disparaître : il suffit de le remettre.</string>
+    <string name="settings_player">Lecteur</string>
+    <string name="settings_appearance">Apparence</string>
+    <string name="settings_cast">Diffusion</string>
+    <string name="settings_about">À propos</string>
+    <string name="settings_device_name">Nom sur le réseau</string>
+    <string name="settings_version">Version</string>
+    <string name="seek_style_waveform_short">Le volume de chaque tranche</string>
+    <string name="seek_style_spectrum_short">Basses à gauche, aigus à droite</string>
+    <string name="theme_dynamic_short">Suit la pochette en cours</string>
+    <string name="theme_fixed_short">Appui long sur un morceau</string>
+    <string name="pulse_all_short">Tout</string>
+    <string name="backdrop_title">Pochette en fond</string>
+    <string name="backdrop_hint">Derrière le lecteur, floutée et discrète</string>
+    <string name="backdrop_motion">Animation de la pochette</string>
+    <string name="backdrop_drift">Dérive lente</string>
+    <string name="backdrop_breathe">Respiration</string>
+    <string name="backdrop_still">Immobile</string>
+    <string name="backdrop_intensity">Intensité</string>
+    <string name="backdrop_soft">Discret</string>
+    <string name="backdrop_strong">Marqué</string>
 </resources>

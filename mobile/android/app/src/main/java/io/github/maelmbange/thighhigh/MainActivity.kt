@@ -45,7 +45,8 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Settings
 import io.github.maelmbange.thighhigh.ui.CastScreen
-import io.github.maelmbange.thighhigh.ui.SettingsSheet
+import io.github.maelmbange.thighhigh.ui.SettingsScreen
+import io.github.maelmbange.thighhigh.ui.LocalBackdrop
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -118,8 +119,9 @@ class MainActivity : ComponentActivity() {
             val themeTrack by viewModel.themeTrack.collectAsStateWithLifecycle()
             val locked = themeTrack?.palette?.takeIf { themeFixed }
             val seekStyle by viewModel.seekStyle.collectAsStateWithLifecycle()
+            val backdrop by viewModel.backdrop.collectAsStateWithLifecycle()
             ThighHighTheme(locked ?: dynamic) {
-                CompositionLocalProvider(LocalThemeLock provides locked, LocalSeekStyle provides seekStyle) {
+                CompositionLocalProvider(LocalThemeLock provides locked, LocalSeekStyle provides seekStyle, LocalBackdrop provides backdrop) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         App(viewModel)
                     }
@@ -485,22 +487,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        if (settingsOpen) {
-            val seekStyle by viewModel.seekStyle.collectAsStateWithLifecycle()
-            val themeFixed by viewModel.themeFixed.collectAsStateWithLifecycle()
-            val themeTrack by viewModel.themeTrack.collectAsStateWithLifecycle()
-            SettingsSheet(
-                pulseSource = pulseSource,
-                onPulseSource = viewModel::setPulseSource,
-                seekStyle = seekStyle,
-                onSeekStyle = viewModel::setSeekStyle,
-                themeFixed = themeFixed,
-                themeTrack = themeTrack,
-                onThemeFixed = viewModel::setThemeFixed,
-                onDismiss = { settingsOpen = false },
-            )
-        }
-
         if (filterSheetOpen) {
             FilterSheet(
                 tracks = tracks.orEmpty(),
@@ -572,6 +558,32 @@ class MainActivity : ComponentActivity() {
 
         // The broadcast screen slides over everything, the player included.
         CastOverlay(viewModel, castOpen, castUi, castNotice, hasTrack = current != null, pulseSource = pulseSource)
+
+        // Settings is a full page sliding in from the right, over everything.
+        AnimatedVisibility(
+            visible = settingsOpen,
+            enter = slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+            exit = slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(260)),
+        ) {
+            BackHandler { settingsOpen = false }
+            val seekStyle by viewModel.seekStyle.collectAsStateWithLifecycle()
+            val themeFixed by viewModel.themeFixed.collectAsStateWithLifecycle()
+            val themeTrack by viewModel.themeTrack.collectAsStateWithLifecycle()
+            val backdrop by viewModel.backdrop.collectAsStateWithLifecycle()
+            SettingsScreen(
+                pulseSource = pulseSource,
+                onPulseSource = viewModel::setPulseSource,
+                seekStyle = seekStyle,
+                onSeekStyle = viewModel::setSeekStyle,
+                themeFixed = themeFixed,
+                themeTrack = themeTrack,
+                onThemeFixed = viewModel::setThemeFixed,
+                backdrop = backdrop,
+                onBackdrop = viewModel::setBackdrop,
+                deviceName = viewModel.cast.deviceName,
+                onBack = { settingsOpen = false },
+            )
+        }
     }
 
     @Composable

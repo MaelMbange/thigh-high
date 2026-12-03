@@ -119,6 +119,9 @@ private const val PULSE_SOURCE = "pulse_source"
 /** Settings keys: the seek bar style, and the fixed theme (on/off, its track and colors). */
 private const val SEEK_STYLE = "seek_style"
 private const val THEME_FIXED = "theme_fixed"
+private const val BACKDROP_ON = "backdrop_on"
+private const val BACKDROP_MOTION = "backdrop_motion"
+private const val BACKDROP_INTENSITY = "backdrop_intensity"
 private const val THEME_TRACK_ID = "theme_track_id"
 private const val THEME_TRACK_TITLE = "theme_track_title"
 private const val THEME_PRIMARY = "theme_primary"
@@ -192,6 +195,26 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         val value = fixed && _themeTrack.value != null
         _themeFixed.value = value
         settings.edit().putBoolean(THEME_FIXED, value).apply()
+    }
+
+    private val _backdrop = MutableStateFlow(
+        io.github.maelmbange.thighhigh.ui.Backdrop(
+            enabled = settings.getBoolean(BACKDROP_ON, true),
+            motion = io.github.maelmbange.thighhigh.ui.CoverMotion.entries.firstOrNull { it.name == settings.getString(BACKDROP_MOTION, null) }
+                ?: io.github.maelmbange.thighhigh.ui.CoverMotion.Drift,
+            intensity = settings.getFloat(BACKDROP_INTENSITY, io.github.maelmbange.thighhigh.ui.Backdrop.DEFAULT_INTENSITY),
+        ),
+    )
+    /** The blurred cover behind the player (Settings). */
+    val backdrop: StateFlow<io.github.maelmbange.thighhigh.ui.Backdrop> = _backdrop.asStateFlow()
+
+    fun setBackdrop(value: io.github.maelmbange.thighhigh.ui.Backdrop) {
+        _backdrop.value = value
+        settings.edit()
+            .putBoolean(BACKDROP_ON, value.enabled)
+            .putString(BACKDROP_MOTION, value.motion.name)
+            .putFloat(BACKDROP_INTENSITY, value.intensity)
+            .apply()
     }
 
     /** Takes [track]'s cover colors as the app's theme, and switches to the fixed theme. */

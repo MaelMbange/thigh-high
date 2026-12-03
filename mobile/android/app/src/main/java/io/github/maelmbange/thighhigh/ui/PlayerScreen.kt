@@ -350,11 +350,14 @@ fun PlayerScreen(
             // drag) give up as soon as anything else consumes the movement.
             .then(vertical)
     ) {
+    CoverBackdrop(
+        shownCover.bitmap,
+        palette.primary,
+        Modifier.fillMaxSize().graphicsLayer { translationY = dragOffset },
+    ) {
     Column(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { translationY = dragOffset }
-            .background(Brush.verticalGradient(listOf(lerp(background, palette.primary, 0.35f), background)))
             // The bottom inset is left to the "À suivre" strip, which runs
             // down to the screen's edge behind the navigation bar.
             .statusBarsPadding()
@@ -554,6 +557,7 @@ fun PlayerScreen(
             Modifier.graphicsLayer { alpha = 1f - queueShown },
             onClick = { settleQueue(-OPEN_VELOCITY) },
         )
+        }
         }
 
         // Always composed, off screen while closed, so opening never waits
@@ -999,10 +1003,10 @@ internal fun LivePlayerScreen(
     val background = MaterialTheme.colorScheme.background
     var showCover by rememberSaveable { mutableStateOf(true) }
     val bass = rememberBassLevel(pulseSource)
+    CoverBackdrop(track?.cover, palette.primary, Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(lerp(background, palette.primary, 0.35f), background)))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = SCREEN_PADDING),
@@ -1135,6 +1139,7 @@ internal fun LivePlayerScreen(
         OutlinedButton(onClick = jam?.onSettings ?: onSwitch, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
             Text(stringResource(if (jam?.onSettings != null) R.string.jam_settings else R.string.cast_switch_channel), color = TextColors.title)
         }
+    }
     }
     if (jam != null && poolOpen) {
         JamPoolSheet(
