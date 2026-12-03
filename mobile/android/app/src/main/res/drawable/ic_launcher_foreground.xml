@@ -1,13 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The "stripes wave": seven rounded bars in the colours of pastel striped tights. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:pathData="M30,54 C36,30 42,30 48,54 C54,78 60,78 66,54 C70,40 74,40 78,54"
-        android:strokeWidth="5"
-        android:strokeColor="@color/accent"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000" />
+        android:fillColor="#F7B2CF"
+        android:pathData="M33.000,45.750 h0.000 a2.625,2.625 0 0 1 2.625,2.625 v11.250 a2.625,2.625 0 0 1 -2.625,2.625 h-0.000 a2.625,2.625 0 0 1 -2.625,-2.625 v-11.250 a2.625,2.625 0 0 1 2.625,-2.625 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M40.125,39.000 h0.000 a2.625,2.625 0 0 1 2.625,2.625 v24.750 a2.625,2.625 0 0 1 -2.625,2.625 h-0.000 a2.625,2.625 0 0 1 -2.625,-2.625 v-24.750 a2.625,2.625 0 0 1 2.625,-2.625 z" />
+    <path
+        android:fillColor="#A8D8F0"
+        android:pathData="M47.250,43.125 h0.000 a2.625,2.625 0 0 1 2.625,2.625 v16.500 a2.625,2.625 0 0 1 -2.625,2.625 h-0.000 a2.625,2.625 0 0 1 -2.625,-2.625 v-16.500 a2.625,2.625 0 0 1 2.625,-2.625 z" />
+    <path
+        android:fillColor="#F7B2CF"
+        android:pathData="M54.375,33.000 h0.000 a2.625,2.625 0 0 1 2.625,2.625 v36.750 a2.625,2.625 0 0 1 -2.625,2.625 h-0.000 a2.625,2.625 0 0 1 -2.625,-2.625 v-36.750 a2.625,2.625 0 0 1 2.625,-2.625 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M61.500,40.875 h0.000 a2.625,2.625 0 0 1 2.625,2.625 v21.000 a2.625,2.625 0 0 1 -2.625,2.625 h-0.000 a2.625,2.625 0 0 1 -2.625,-2.625 v-21.000 a2.625,2.625 0 0 1 2.625,-2.625 z" />
+    <path
+        android:fillColor="#A8D8F0"
+        android:pathData="M68.625,36.750 h0.000 a2.625,2.625 0 0 1 2.625,2.625 v29.250 a2.625,2.625 0 0 1 -2.625,2.625 h-0.000 a2.625,2.625 0 0 1 -2.625,-2.625 v-29.250 a2.625,2.625 0 0 1 2.625,-2.625 z" />
+    <path
+        android:fillColor="#F7B2CF"
+        android:pathData="M75.750,46.500 h0.000 a2.625,2.625 0 0 1 2.625,2.625 v9.750 a2.625,2.625 0 0 1 -2.625,2.625 h-0.000 a2.625,2.625 0 0 1 -2.625,-2.625 v-9.750 a2.625,2.625 0 0 1 2.625,-2.625 z" />
 </vector>

@@ -265,4 +265,13 @@
     <string name="cast_device_jam_open">jam · ouvert</string>
     <string name="cast_device_jam_code">jam · avec code</string>
     <string name="cast_device_listening_radio_open">À l\'écoute de « %1$s » (ouvert)</string>
+    <string name="app_icon_title">Icône de l\'application</string>
+    <string name="app_icon_hint">Celle de l\'écran d\'accueil. Le changement prend quelques secondes ; un raccourci déjà posé peut disparaître, il suffit de le remettre.</string>
+    <string name="app_icon_set">Icône « %1$s » appliquée</string>
+    <string name="app_icon_night">Bleu nuit</string>
+    <string name="app_icon_black">Noir doux</string>
+    <string name="app_icon_cream">Blanc cassé</string>
+    <string name="app_icon_pink">Rose poudré</string>
+    <string name="app_icon_sky">Bleu ciel</string>
+    <string name="app_icon_gradient">Dégradé</string>
 </resources>

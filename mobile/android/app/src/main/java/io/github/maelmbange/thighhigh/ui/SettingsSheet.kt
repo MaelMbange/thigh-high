@@ -1,6 +1,27 @@
 package io.github.maelmbange.thighhigh.ui
 
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import io.github.maelmbange.thighhigh.AppIcon
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -84,7 +105,70 @@ fun SettingsSheet(
                     leading = themeTrack?.let { { TrackThumb(it.trackId, size = 32.dp) } },
                 ) { onThemeFixed(true) }
             }
+            Section(stringResource(R.string.app_icon_title), stringResource(R.string.app_icon_hint))
+            AppIconPicker()
         }
+    }
+}
+
+/** The six launcher icons in a 3 x 2 grid; a tap applies one straight away. */
+@Composable
+private fun AppIconPicker() {
+    val context = LocalContext.current
+    var current by remember { mutableStateOf(AppIcon.current(context)) }
+    Column(
+        Modifier.padding(horizontal = 24.dp, vertical = 8.dp).selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        AppIcon.entries.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { icon ->
+                    val label = stringResource(icon.label)
+                    IconTile(icon, label, icon == current, Modifier.weight(1f)) {
+                        if (icon != current) {
+                            AppIcon.set(context, icon)
+                            current = icon
+                            Toast.makeText(context, context.getString(R.string.app_icon_set, label), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IconTile(icon: AppIcon, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(if (selected) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(2.dp, if (selected) accent else Color.Transparent, shape)
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(top = 12.dp, bottom = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val brush = if (icon.diagonal) {
+            Brush.linearGradient(listOf(icon.top, icon.bottom))
+        } else {
+            Brush.verticalGradient(listOf(icon.top, icon.bottom))
+        }
+        Box(Modifier.size(56.dp).clip(RoundedCornerShape(13.dp)).background(brush), contentAlignment = Alignment.Center) {
+            // The foreground is drawn on a 108 dp canvas whose visible part is the middle 72 dp.
+            Image(
+                painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = null,
+                modifier = Modifier.requiredSize(84.dp),
+            )
+        }
+        Text(
+            label,
+            Modifier.padding(top = 8.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) accent else TextColors.title,
+        )
     }
 }
 
