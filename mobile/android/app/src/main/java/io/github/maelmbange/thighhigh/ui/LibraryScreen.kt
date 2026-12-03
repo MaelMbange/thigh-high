@@ -167,7 +167,12 @@ fun LibraryScreen(
     // Kept so the chip can fold away still showing the filter it removed.
     var lastFilter by remember { mutableStateOf(filter) }
     if (filter != null) lastFilter = filter
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier.fillMaxSize().background(
+            // The cover's color fades down from the bar, as on the home screen.
+            androidx.compose.ui.graphics.Brush.verticalGradient(0f to barTint(), 0.4f to MaterialTheme.colorScheme.background),
+        ),
+    ) {
         SearchBar(query, onQueryChange)
         // No filter: "Tous" and shortcuts to the biggest genres and artists.
         // A filter on: its chip alone, × removes it.
@@ -415,7 +420,7 @@ private fun BoxScope.LibraryList(
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyLarge,
             )
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomPad.current)) {
                 items(tracks, key = { it.id }) { track ->
                     // Rows glide into place when the search or filter changes.
                     Box(Modifier.animateItem()) {

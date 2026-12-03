@@ -89,6 +89,7 @@ fun HomeScreen(
             // A faint glow of the cover's color behind the top of the screen.
             Brush.verticalGradient(0f to barTint(), 0.35f to background),
         ),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = LocalBottomPad.current),
     ) {
         item(key = "bento") {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
@@ -188,6 +189,12 @@ fun HomeScreen(
 }
 
 /** The top bar's color: the background lightly tinted by the cover. */
+/**
+ * The height of what floats over the bottom of the tabs (mini player and
+ * tab bar): lists scroll under it and keep this much room at their end.
+ */
+val LocalBottomPad = androidx.compose.runtime.compositionLocalOf { 0.dp }
+
 @Composable
 fun barTint(): Color = lerp(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary, 0.16f)
 

@@ -27,6 +27,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
+import io.github.maelmbange.thighhigh.library.matchesSearch
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.foundation.background
@@ -200,7 +206,9 @@ private fun PlaylistGrid(
 
     LazyVerticalGrid(
         GridCells.Fixed(2),
-        Modifier.fillMaxSize().testTag("playlistGrid").pointerInput(Unit) {
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(0f to barTint(), 0.4f to MaterialTheme.colorScheme.background))
+            .testTag("playlistGrid").pointerInput(Unit) {
             detectDragGesturesAfterLongPress(
                 onDragStart = { start ->
                     val tile = tileAt(start) ?: return@detectDragGesturesAfterLongPress
@@ -245,7 +253,7 @@ private fun PlaylistGrid(
             )
         },
         state = grid,
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + LocalBottomPad.current),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -427,16 +435,73 @@ fun PlaylistDetail(
     var deleting by remember { mutableStateOf(false) }
     val primary = MaterialTheme.colorScheme.primary
     val minutes = remember(tracks) { (tracks.sumOf { it.duration?.inWholeSeconds ?: 0L } / 60).toInt() }
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize()) {
+    // The search icon of the bar narrows the list to what is typed.
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val shown = remember(tracks, query) { if (query.isBlank()) tracks else tracks.filter { it.matchesSearch(query) } }
+    Column(
+        Modifier.fillMaxSize().background(
+            // The cover's color fades down from the bar, as on the home screen.
+            Brush.verticalGradient(0f to barTint(), 0.4f to MaterialTheme.colorScheme.background),
+        ),
+    ) {
+        // The page's own bar, tinted like the others: back, search, menu.
+        Row(
+            Modifier.fillMaxWidth().background(barTint())
+                .padding(top = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()).height(64.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { if (searching) { searching = false; query = "" } else onBack() }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+            }
+            if (searching) {
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                androidx.compose.foundation.text.BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextColors.title),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(primary),
+                    decorationBox = { inner ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) Text(stringResource(R.string.playlist_search, title), color = TextColors.info, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            inner()
+                        }
+                    },
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp).focusRequester(focus),
+                )
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, stringResource(R.string.search_clear)) }
+            } else {
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, stringResource(R.string.search)) }
+            }
+            if (editable && !searching) Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.rename)) },
+                        leadingIcon = { Icon(Icons.Default.Edit, null) },
+                        onClick = { menu = false; renaming = true },
+                    )
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.playlist_delete), color = DeleteRed) },
+                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = DeleteRed) },
+                        onClick = { menu = false; deleting = true },
+                    )
+                }
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomPad.current)) {
             // The cover large in the middle, over a glow of the cover's color.
             item {
                 Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
                     Box(
-                        Modifier.padding(top = 12.dp).size(220.dp)
-                            .background(Brush.radialGradient(listOf(primary.copy(alpha = 0.38f), Color.Transparent)), CircleShape),
+                        Modifier.padding(top = 0.dp).size(200.dp)
+                            .background(Brush.radialGradient(listOf(primary.copy(alpha = 0.5f), Color.Transparent)), CircleShape),
                     )
-                    Column(Modifier.padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         icon()
                         Text(
                             title,
@@ -487,7 +552,7 @@ fun PlaylistDetail(
                         color = TextColors.info,
                     )
                 }
-            } else {
+            } else if (editable) {
                 item {
                     Row(Modifier.padding(start = 20.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardTab, null, Modifier.size(14.dp).graphicsLayer { scaleX = -1f }, tint = TextColors.info)
@@ -495,7 +560,7 @@ fun PlaylistDetail(
                     }
                 }
             }
-            items(tracks, key = { it.id }) { track ->
+            items(shown, key = { it.id }) { track ->
                 Box(Modifier.animateItem()) {
                     SwipeToReveal(
                         onAction = { onRemove(track) },
@@ -512,27 +577,6 @@ fun PlaylistDetail(
                 }
             }
             item { Spacer(Modifier.height(16.dp)) }
-        }
-        // Back and the menu float over the top of the page.
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
-            Spacer(Modifier.weight(1f))
-            if (editable) Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.rename)) },
-                        leadingIcon = { Icon(Icons.Default.Edit, null) },
-                        onClick = { menu = false; renaming = true },
-                    )
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.playlist_delete), color = DeleteRed) },
-                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = DeleteRed) },
-                        onClick = { menu = false; deleting = true },
-                    )
-                }
-            }
         }
     }
     if (renaming) {

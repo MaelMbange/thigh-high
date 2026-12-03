@@ -104,8 +104,11 @@ fun DownloadScreen(
     val done = jobs.filter { it.status == DownloadStatus.Done && it.similar == null }
     val running = jobs - done.toSet()
     LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        Modifier.fillMaxSize()
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to barTint(), 0.4f to MaterialTheme.colorScheme.background))
+            .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = LocalBottomPad.current + 8.dp),
     ) {
         item(key = "field") {
             // One field and one button: "Coller" pastes and starts, or "Télécharger" what was typed.

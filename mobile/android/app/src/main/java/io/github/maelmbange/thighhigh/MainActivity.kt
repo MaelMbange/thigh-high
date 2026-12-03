@@ -76,6 +76,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -108,7 +113,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Transparent system bars: the tinted top bar and tab bar run under them.
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             // The whole interface follows the cover of the track that plays.
@@ -237,9 +247,12 @@ class MainActivity : ComponentActivity() {
         var lastTrack by remember { mutableStateOf<Track?>(null) }
         if (current != null) lastTrack = current
 
+        // A playlist or the favorites open: the page draws its own bar.
+        val detailOpen = (tab == Tab.Library && homeView == HomeView.Favorites) ||
+            (tab == Tab.Playlists && openPlaylistId != null && playlists.any { it.id == openPlaylistId })
         Scaffold(
             topBar = {
-                TopAppBar(
+                if (!detailOpen) TopAppBar(
                     // Tinted by the cover like the rest of the interface; the home
                     // screen's glow starts from this same color below it.
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -283,14 +296,15 @@ class MainActivity : ComponentActivity() {
                         // broadcasting or listening.
                         val castActive = castUi is io.github.maelmbange.thighhigh.cast.CastUi.Broadcasting ||
                             castUi is io.github.maelmbange.thighhigh.cast.CastUi.Listening
-                        IconButton(onClick = { viewModel.castOpen.value = true }, modifier = Modifier.testTag("castButton")) {
+                        // Tout keeps only its own actions (filter and menu), as on the mockup.
+                        if (!(tab == Tab.Library && homeView == HomeView.All)) IconButton(onClick = { viewModel.castOpen.value = true }, modifier = Modifier.testTag("castButton")) {
                             Icon(
                                 Icons.Default.Podcasts,
                                 stringResource(R.string.cast),
                                 tint = if (castActive) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                             )
                         }
-                        IconButton(onClick = { settingsOpen = true }) {
+                        if (!(tab == Tab.Library && homeView == HomeView.All)) IconButton(onClick = { settingsOpen = true }) {
                             Icon(Icons.Default.Settings, stringResource(R.string.settings))
                         }
                         if (tab == Tab.Library && homeView == HomeView.All && granted) {
@@ -309,6 +323,13 @@ class MainActivity : ComponentActivity() {
                                     Icon(Icons.Default.MoreVert, stringResource(R.string.more))
                                 }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.refresh)) },
+                                        onClick = {
+                                            menuOpen = false
+                                            viewModel.pullRefresh()
+                                        },
+                                    )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.detect_genres)) },
                                         enabled = genreScan?.finished != false,
@@ -371,9 +392,14 @@ class MainActivity : ComponentActivity() {
         ) { padding ->
             // The tabs sit side by side: a swipe left or right moves to the
             // next one, and tapping a tab in the bar slides there too.
+            // Lists scroll under the mini player and the tabs, fading out
+            // behind them, and keep that much room at their end.
+            val bottomPad = padding.calculateBottomPadding()
+            Box(Modifier.fillMaxSize()) {
+            androidx.compose.runtime.CompositionLocalProvider(io.github.maelmbange.thighhigh.ui.LocalBottomPad provides bottomPad) {
             HorizontalPager(
                 pagerState,
-                Modifier.padding(padding),
+                Modifier.padding(top = if (detailOpen) 0.dp else padding.calculateTopPadding()),
                 key = { Tab.entries[it] },
             ) { page ->
               val tab = Tab.entries[page]
@@ -522,6 +548,12 @@ class MainActivity : ComponentActivity() {
                     )
                 }
               }
+            }
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottomPad + 32.dp)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 0.45f to MaterialTheme.colorScheme.background)),
+            )
+            }
             }
         }
 
