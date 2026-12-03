@@ -71,6 +71,8 @@ fun QueuePanel(
     history: List<QueueEntry>,
     current: Track,
     upNext: List<QueueEntry>,
+    /** The queue loops: the tracks already heard come back, so the label says so. */
+    looping: Boolean = false,
     onDrag: (Float) -> Unit,
     onSettle: (Float) -> Unit,
     onPlay: (Int) -> Unit,
@@ -171,9 +173,19 @@ fun QueuePanel(
 
             LazyColumn(Modifier.fillMaxSize().nestedScroll(connection), state = listState) {
                 if (history.isNotEmpty()) {
-                    item { SectionLabel(stringResource(R.string.queue_history)) }
+                    item { SectionLabel(stringResource(if (looping) R.string.queue_history_loop else R.string.queue_history)) }
                     items(withKeys("h", history), key = { it.first }) { (_, entry) ->
-                        QueueRow(entry, Modifier.graphicsLayer { alpha = 0.5f }, onClick = { onPlay(entry.index) })
+                        // Taken out like an upcoming one: it leaves the queue (and the loop), not its playlist.
+                        Box(Modifier.animateItem()) {
+                            SwipeToReveal(
+                                onAction = { onRemove(entry.index) },
+                                closeOnAction = false,
+                                icon = Icons.Default.RemoveCircleOutline,
+                                label = R.string.remove,
+                            ) {
+                                QueueRow(entry, Modifier, onClick = { onPlay(entry.index) }, dimmed = true)
+                            }
+                        }
                     }
                 }
                 item(key = "now") {
@@ -268,13 +280,15 @@ private fun ArtistAndGenre(artist: String?, genre: String?, genreColor: androidx
 }
 
 @Composable
-private fun QueueRow(entry: QueueEntry, modifier: Modifier, onClick: () -> Unit) {
+private fun QueueRow(entry: QueueEntry, modifier: Modifier, onClick: () -> Unit, dimmed: Boolean = false) {
+    // Dimmed inside an opaque row, so the red action stays hidden behind it.
+    val fade = Modifier.graphicsLayer { alpha = if (dimmed) 0.5f else 1f }
     ListItem(
         modifier = modifier.clickable(onClick = onClick),
-        leadingContent = { TrackThumb(entry.id) },
-        headlineContent = { Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { ArtistAndGenre(entry.artist, entry.genre, TextColors.genre) },
-        trailingContent = entry.duration?.let { d -> { Text(formatDuration(d)) } },
+        leadingContent = { Box(fade) { TrackThumb(entry.id) } },
+        headlineContent = { Text(entry.title, fade, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Box(fade) { ArtistAndGenre(entry.artist, entry.genre, TextColors.genre) } },
+        trailingContent = entry.duration?.let { d -> { Text(formatDuration(d), fade) } },
         colors = ListItemDefaults.colors(
             // Opaque, so the red action stays hidden until the row slides.
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

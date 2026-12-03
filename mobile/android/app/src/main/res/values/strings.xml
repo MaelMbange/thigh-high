@@ -146,6 +146,7 @@
     <string name="back">Retour</string>
     <string name="queue">À suivre</string>
     <string name="queue_history">Déjà écoutés</string>
+    <string name="queue_history_loop">Déjà écoutés · reviennent avec la boucle</string>
     <string name="queue_empty">Rien après ce morceau.</string>
 
     <string name="ytdlp">yt-dlp</string>
@@ -321,4 +322,10 @@
     <string name="jam_join_title">Rejoindre un jam</string>
     <string name="jam_join_search">Chercher sur le réseau</string>
     <string name="jam_join_hint">Les jams et diffusions à proximité</string>
+    <string name="home_jam">Lancer un jam</string>
+    <string name="home_jam_hint">Une file commune avec tes amis</string>
+    <string name="download_placeholder">Colle un lien (morceau ou playlist)</string>
+    <string name="download_running">En cours · %1$d</string>
+    <string name="download_finished">Terminés</string>
+    <string name="download_clear">Effacer</string>
 </resources>

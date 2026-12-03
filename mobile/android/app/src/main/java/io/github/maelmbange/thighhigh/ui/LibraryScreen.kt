@@ -1,5 +1,16 @@
 package io.github.maelmbange.thighhigh.ui
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.core.graphics.scale
+import androidx.compose.ui.draw.clip
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -364,6 +375,11 @@ fun TrackRow(track: Track, current: Boolean, animate: Boolean, onLongClick: () -
     )
 }
 
+/**
+ * The mini player: a floating card above the tabs, tinted by the blurred
+ * cover of the track. Swipe it left or right for the next or previous
+ * track; tap it to open the player.
+ */
 @Composable
 fun MiniPlayer(
     track: Track,
@@ -373,64 +389,93 @@ fun MiniPlayer(
     onOpen: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
+    onPrevious: () -> Unit = {},
+    cover: android.graphics.Bitmap? = null,
 ) {
-    // Fixed Catppuccin colors, like the list, whatever the cover looks like.
-    val base = MaterialTheme.colorScheme.surfaceContainer
-    val accent = ListColors.playing
-    Surface(onClick = onOpen, color = base) {
-        Column(
-            Modifier.background(
-                Brush.horizontalGradient(listOf(lerp(base, accent, 0.30f), lerp(base, accent, 0.08f)))
-            )
-        ) {
-            MiniProgress(durationMs, positionMs)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                AnimatedContent(
-                    track,
-                    Modifier.weight(1f),
-                    contentKey = { it.id },
-                    transitionSpec = {
-                        (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut())
+    val accent = MaterialTheme.colorScheme.primary
+    val scope = rememberCoroutineScope()
+    val offset = remember { androidx.compose.animation.core.Animatable(0f) }
+    val small = remember(cover) { cover?.scale(12, 12) }
+    Box(
+        Modifier
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .fillMaxWidth()
+            .height(64.dp)
+            .shadow(10.dp, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onOpen)
+            .pointerInput(onNext, onPrevious) {
+                val threshold = 72.dp.toPx()
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        val x = offset.value
+                        scope.launch {
+                            when {
+                                x < -threshold -> onNext()
+                                x > threshold -> onPrevious()
+                            }
+                            offset.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f))
+                        }
                     },
-                    label = "mini",
-                ) { track ->
+                    onDragCancel = { scope.launch { offset.animateTo(0f) } },
+                ) { change, amount ->
+                    change.consume()
+                    scope.launch { offset.snapTo(offset.value + amount) }
+                }
+            },
+    ) {
+        // The cover, blurred into a glow of its colors, under a dark veil.
+        if (small != null) {
+            androidx.compose.foundation.Image(
+                small.asImageBitmap(),
+                null,
+                Modifier.matchParentSize().graphicsLayer { scaleX = 1.4f; scaleY = 2.2f; alpha = 0.6f },
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+            )
+        } else {
+            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.35f), accent.copy(alpha = 0.08f)))))
+        }
+        Box(Modifier.matchParentSize().background(Color(0xFF181412).copy(alpha = 0.55f)))
+        Row(
+            Modifier.fillMaxSize().padding(start = 4.dp, end = 4.dp).graphicsLayer { translationX = offset.value * 0.5f },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onPrevious, modifier = Modifier.width(32.dp)) {
+                Icon(Icons.Default.ChevronLeft, stringResource(R.string.previous), tint = TextColors.title.copy(alpha = 0.7f))
+            }
+            TrackThumb(track.id, size = 44.dp)
+            AnimatedContent(
+                track,
+                Modifier.weight(1f).padding(start = 10.dp),
+                contentKey = { it.id },
+                transitionSpec = {
+                    (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut())
+                },
+                label = "mini",
+            ) { track ->
                 Column {
-                    Text(
-                        track.title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ListColors.title,
-                    )
+                    Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = TextColors.title)
                     Text(
                         track.artist ?: stringResource(R.string.unknown_artist),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
-                        color = ListColors.artist,
+                        color = TextColors.artist,
                     )
                 }
-                }
-                FilledIconButton(
-                    onClick = onTogglePlay,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = accent, contentColor = Color.Black),
-                ) {
-                    if (isPlaying) {
-                        Icon(Icons.Default.Pause, stringResource(R.string.pause))
-                    } else {
-                        Icon(Icons.Default.PlayArrow, stringResource(R.string.play))
-                    }
-                }
-                IconButton(onClick = onNext) {
-                    Icon(Icons.Default.SkipNext, stringResource(R.string.next), tint = TextColors.title)
-                }
             }
+            IconButton(onClick = onTogglePlay) {
+                if (isPlaying) Icon(Icons.Default.Pause, stringResource(R.string.pause), tint = TextColors.title)
+                else Icon(Icons.Default.PlayArrow, stringResource(R.string.play), tint = TextColors.title)
+            }
+            IconButton(onClick = onNext, modifier = Modifier.width(32.dp)) {
+                Icon(Icons.Default.ChevronRight, stringResource(R.string.next), tint = TextColors.title.copy(alpha = 0.7f))
+            }
+        }
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp)) {
+            MiniProgress(durationMs, positionMs)
         }
     }
 }

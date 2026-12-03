@@ -569,6 +569,7 @@ fun PlayerScreen(
                 history = history,
                 current = track,
                 upNext = upNext,
+                looping = playback.repeat == io.github.maelmbange.thighhigh.Repeat.All,
                 onDrag = { delta ->
                     queueJob?.cancel()
                     queueShown = (queueShown - delta / screenHeight).coerceIn(0f, 1f)

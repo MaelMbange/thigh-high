@@ -310,6 +310,8 @@ class MainActivity : ComponentActivity() {
                             playback.isPlaying,
                             durationMs = playback.durationMs,
                             positionMs = viewModel::positionMs,
+                            cover = cover.bitmap.takeIf { cover.trackId == track.id },
+                            onPrevious = { viewModel.skipPrevious() },
                             onNext = { viewModel.next() },
                             onOpen = { viewModel.playerOpen.value = true },
                             onTogglePlay = viewModel::togglePlayPause,
@@ -389,6 +391,13 @@ class MainActivity : ComponentActivity() {
                           },
                           onCreatePlaylist = { viewModel.createPlaylist(it) },
                           onDeletePlaylist = viewModel::deletePlaylist,
+                          allCoverIds = remember(tracks, recent) {
+                              (recent.map { it.id } + tracks.orEmpty().map { it.id }).distinct().take(4)
+                          },
+                          onStartJam = {
+                              viewModel.castOpen.value = true
+                              viewModel.cast.prepareJam()
+                          },
                       )
                       HomeView.Favorites -> PlaylistDetail(
                           favorites,
@@ -535,7 +544,7 @@ class MainActivity : ComponentActivity() {
                     onMinimize = { viewModel.playerOpen.value = false },
                     onTogglePlay = viewModel::togglePlayPause,
                     onNext = { viewModel.next() },
-                    onPrevious = { viewModel.previous() },
+                    onPrevious = { viewModel.skipPrevious() },
                     onSkipPrevious = { viewModel.skipPrevious() },
                     onCycleRepeat = viewModel::cycleRepeat,
                     onToggleShuffle = viewModel::toggleShuffle,

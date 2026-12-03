@@ -570,9 +570,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         // Shown gone at once, and kept so: the controller's guess of the new
         // queue and the service's answer arrive one after the other and could
         // show the track again for a frame.
-        val expected = _upNext.value.filterNot { it.index == index }
+        // A track already heard can go too (it would come back with the loop);
+        // it leaves the queue only, never its playlist.
+        fun without(list: List<QueueEntry>) = list.filterNot { it.index == index }
             .map { if (it.index > index) it.copy(index = it.index - 1) else it }
-        _upNext.value = expected
+        _upNext.value = without(_upNext.value)
+        _history.value = without(_history.value)
         // The queue shown is frozen while the change settles: the service can
         // pass through a state where the order is briefly another one, which
         // drew the list wrong for a frame.
