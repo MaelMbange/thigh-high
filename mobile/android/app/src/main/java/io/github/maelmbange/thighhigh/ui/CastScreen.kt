@@ -1,6 +1,8 @@
 package io.github.maelmbange.thighhigh.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -184,7 +186,15 @@ fun CastScreen(
         return
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        val glow = androidx.compose.ui.graphics.Brush.verticalGradient(0f to barTint(), 0.4f to MaterialTheme.colorScheme.background)
+        // No edge under the bar: its tint carries on and fades out further down.
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val barBottom = with(density) { (statusTop + 64.dp).toPx() }
+        val glow = androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(barTint(), MaterialTheme.colorScheme.background),
+            startY = barBottom,
+            endY = barBottom + with(density) { 320.dp.toPx() },
+        )
         Column(Modifier.fillMaxSize().background(glow).navigationBarsPadding()) {
             TopAppBar(
                 title = {
@@ -221,7 +231,7 @@ fun CastScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = barTint()),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
             )
             notice?.let {
                 Text(
@@ -313,7 +323,7 @@ private fun SectionLabel(text: String, hint: String? = null, modifier: Modifier 
  */
 @Composable
 private fun Choice(onBroadcast: () -> Unit, onListen: () -> Unit, onJam: () -> Unit, now: Track?, nowCover: Bitmap?) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp)) {
         if (now != null) {
             SectionLabel(stringResource(R.string.cast_now_title), modifier = Modifier.padding(top = 0.dp))
             CastCard(padding = 14.dp) {
@@ -436,7 +446,7 @@ private fun Broadcast(
     val jam = running?.jam ?: (state as CastUi.ReadyToBroadcast).jam
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).animateContentSize()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 12.dp).animateContentSize()) {
             CastCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconTile(if (jam) Icons.Default.Groups else Icons.Default.Podcasts, size = 44)

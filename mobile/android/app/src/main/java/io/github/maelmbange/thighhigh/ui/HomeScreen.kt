@@ -85,10 +85,8 @@ fun HomeScreen(
     val primary = MaterialTheme.colorScheme.primary
     val background = MaterialTheme.colorScheme.background
     LazyColumn(
-        Modifier.fillMaxSize().background(
-            // A faint glow of the cover's color behind the top of the screen.
-            Brush.verticalGradient(0f to barTint(), 0.35f to background),
-        ),
+        // The glow behind the top comes from the page background (MainActivity).
+        Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = LocalBottomPad.current),
     ) {
         item(key = "bento") {

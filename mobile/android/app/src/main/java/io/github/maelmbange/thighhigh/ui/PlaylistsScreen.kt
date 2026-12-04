@@ -207,7 +207,6 @@ private fun PlaylistGrid(
     LazyVerticalGrid(
         GridCells.Fixed(2),
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(0f to barTint(), 0.4f to MaterialTheme.colorScheme.background))
             .testTag("playlistGrid").pointerInput(Unit) {
             detectDragGesturesAfterLongPress(
                 onDragStart = { start ->
@@ -439,15 +438,20 @@ fun PlaylistDetail(
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val shown = remember(tracks, query) { if (query.isBlank()) tracks else tracks.filter { it.matchesSearch(query) } }
+    // The bar has no edge: its tint carries on under the cover and fades
+    // out further down, as on the mockup.
+    val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val barBottom = with(density) { (statusTop + 64.dp).toPx() }
+    val fadeEnd = with(density) { 320.dp.toPx() } + barBottom
     Column(
         Modifier.fillMaxSize().background(
-            // The cover's color fades down from the bar, as on the home screen.
-            Brush.verticalGradient(0f to barTint(), 0.4f to MaterialTheme.colorScheme.background),
+            Brush.verticalGradient(listOf(barTint(), MaterialTheme.colorScheme.background), startY = barBottom, endY = fadeEnd),
         ),
     ) {
         // The page's own bar, tinted like the others: back, search, menu.
         Row(
-            Modifier.fillMaxWidth().background(barTint())
+            Modifier.fillMaxWidth()
                 .padding(top = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()).height(64.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

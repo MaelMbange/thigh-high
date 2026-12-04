@@ -76,6 +76,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.height
@@ -250,14 +252,26 @@ class MainActivity : ComponentActivity() {
         // A playlist or the favorites open: the page draws its own bar.
         val detailOpen = (tab == Tab.Library && homeView == HomeView.Favorites) ||
             (tab == Tab.Playlists && openPlaylistId != null && playlists.any { it.id == openPlaylistId })
+        // One background behind every tab: the bar's tint carries on below
+        // the (transparent) bar and fades out further down, with no edge.
+        val pageDensity = androidx.compose.ui.platform.LocalDensity.current
+        val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val barBottom = with(pageDensity) { (statusTop + 64.dp).toPx() }
+        val pageGlow = androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(barTint(), MaterialTheme.colorScheme.background),
+            startY = barBottom,
+            endY = barBottom + with(pageDensity) { 320.dp.toPx() },
+        )
         Scaffold(
+            modifier = Modifier.background(pageGlow),
+            containerColor = Color.Transparent,
             topBar = {
                 if (!detailOpen) TopAppBar(
                     // Tinted by the cover like the rest of the interface; the home
                     // screen's glow starts from this same color below it.
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = barTint(),
-                        scrolledContainerColor = barTint(),
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
                     ),
                     title = {
                         Column {
