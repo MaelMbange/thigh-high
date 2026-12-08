@@ -53,14 +53,27 @@ fun ThighHighTheme(palette: CoverPalette = CoverPalette.Default, content: @Compo
     }
     // Read outside composition too (shapes, outlines, the painterly colors).
     if (Painterly.isDark != dark) Painterly.isDark = dark
-    if (Painterly.on) {
-        PainterlyTheme(palette, dark, content)
-        return
+    // One MaterialTheme whatever the style and mode: switching them in Settings
+    // only changes its values, so the screens underneath (Settings open) stay.
+    val colors = when {
+        Painterly.on -> painterlyColors(palette, dark)
+        !dark -> classicLightColors(palette)
+        else -> classicDarkColors(palette)
     }
-    if (!dark) {
-        ClassicLightTheme(palette, content)
-        return
-    }
+    MaterialTheme(
+        colorScheme = colors,
+        typography = if (Painterly.on) painterlyTypography() else ClassicTypography,
+        shapes = if (Painterly.on) painterlyShapes() else ClassicShapes,
+        content = content,
+    )
+}
+
+private val ClassicTypography = androidx.compose.material3.Typography()
+private val ClassicShapes = androidx.compose.material3.Shapes()
+
+/** The classic dark colors (the app's original look). */
+@Composable
+private fun classicDarkColors(palette: CoverPalette): androidx.compose.material3.ColorScheme {
     val spec = tween<Color>(600)
     val primary by animateColorAsState(palette.primary, spec, label = "primary")
     val secondary by animateColorAsState(palette.secondary, spec, label = "secondary")
@@ -97,7 +110,7 @@ fun ThighHighTheme(palette: CoverPalette = CoverPalette.Default, content: @Compo
         onSurface = Color(0xFFEDEDED),
         onSurfaceVariant = Color(0xFF9A9A9A),
     )
-    MaterialTheme(colorScheme = colors, content = content)
+    return colors
 }
 
 /**
@@ -106,7 +119,7 @@ fun ThighHighTheme(palette: CoverPalette = CoverPalette.Default, content: @Compo
  * with trembling hand-painted edges on every Material shape.
  */
 @Composable
-private fun PainterlyTheme(palette: CoverPalette, dark: Boolean, content: @Composable () -> Unit) {
+private fun painterlyColors(palette: CoverPalette, dark: Boolean): androidx.compose.material3.ColorScheme {
     val spec = tween<Color>(600)
     // By day: inked hues on paper and pastel washes. At night: pastel hues on
     // the dark paper and deep washes.
@@ -151,6 +164,11 @@ private fun PainterlyTheme(palette: CoverPalette, dark: Boolean, content: @Compo
         inverseOnSurface = Painterly.Paper,
         scrim = Color(0xFF15171B),
     )
+    return colors
+}
+
+/** Nunito everywhere, heavier than Material's defaults. */
+private fun painterlyTypography(): androidx.compose.material3.Typography {
     val base = androidx.compose.material3.Typography()
     fun androidx.compose.ui.text.TextStyle.n(weight: androidx.compose.ui.text.font.FontWeight? = null) =
         copy(fontFamily = Nunito, fontWeight = weight ?: fontWeight)
@@ -164,15 +182,19 @@ private fun PainterlyTheme(palette: CoverPalette, dark: Boolean, content: @Compo
         bodySmall = base.bodySmall.n(androidx.compose.ui.text.font.FontWeight.SemiBold),
         labelLarge = base.labelLarge.n(bold), labelMedium = base.labelMedium.n(bold), labelSmall = base.labelSmall.n(bold),
     )
+    return typography
+}
+
+/** Trembling hand-painted edges on every Material shape. */
+private fun painterlyShapes(): androidx.compose.material3.Shapes {
     val s = Painterly.strength
-    val shapes = androidx.compose.material3.Shapes(
+    return androidx.compose.material3.Shapes(
         extraSmall = WobblyShape(6.dp, s, 1),
         small = WobblyShape(10.dp, s, 2),
         medium = WobblyShape(14.dp, s, 3),
         large = WobblyShape(18.dp, s, 4),
         extraLarge = WobblyShape(26.dp, s, 5),
     )
-    MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
 }
 
 /**
@@ -180,7 +202,7 @@ private fun PainterlyTheme(palette: CoverPalette, dark: Boolean, content: @Compo
  * black text; the cover's colors darkened so they read on white.
  */
 @Composable
-private fun ClassicLightTheme(palette: CoverPalette, content: @Composable () -> Unit) {
+private fun classicLightColors(palette: CoverPalette): androidx.compose.material3.ColorScheme {
     val spec = tween<Color>(600)
     val primary by animateColorAsState(palette.primary.inked(0.40f, 0.75f), spec, label = "primary")
     val secondary by animateColorAsState(palette.secondary.inked(0.38f, 0.7f), spec, label = "secondary")
@@ -216,5 +238,5 @@ private fun ClassicLightTheme(palette: CoverPalette, content: @Composable () -> 
         onSurface = Color(0xFF1D1B1E),
         onSurfaceVariant = Color(0xFF5E5E66),
     )
-    MaterialTheme(colorScheme = colors, content = content)
+    return colors
 }
