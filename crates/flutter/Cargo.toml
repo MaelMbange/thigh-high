@@ -1,0 +1,27 @@
+[package]
+# Underscores: the Flutter build tool (cargokit) looks for lib<package name>.
+name = "thigh_high_flutter"
+description = "Bridge exposing the shared core and an audio engine to the Flutter app (iOS)"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+# staticlib for iOS, cdylib for Android/Linux desktop (tests), lib for cargo test.
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[dependencies]
+thigh-high-core = { path = "../core" }
+thigh-high-cast = { path = "../cast" }
+flutter_rust_bridge = "=2.13.0"
+anyhow = "1"
+eyre.workspace = true
+lofty.workspace = true
+cpal = "0.18.2"
+rubato = "5.1.0"
+audioadapter-buffers = "5.1"
+symphonia = { version = "0.6.1", features = ["all"] }
+symphonia-adapter-libopus = "0.3.0"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
