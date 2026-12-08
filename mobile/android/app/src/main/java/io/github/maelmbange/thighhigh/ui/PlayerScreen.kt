@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -538,7 +539,7 @@ fun PlayerScreen(
                 onClick = onTogglePlay,
                 modifier = Modifier.size(72.dp).pulse(bass, 3f).inkOutline(36.dp, 0.85f),
                 shape = if (Painterly.on) WobblyShape(36.dp, Painterly.strength, 7) else IconButtonDefaults.filledShape,
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (Painterly.on) palette.primary.pastel(0.78f) else palette.tertiary, contentColor = if (Painterly.on) Painterly.Ink else Color.Black),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (Painterly.on) MaterialTheme.colorScheme.primaryContainer else palette.tertiary, contentColor = if (Painterly.on) MaterialTheme.colorScheme.onPrimaryContainer else contentOn(palette.tertiary)),
             ) {
                 if (playback.isPlaying) Icon(Icons.Default.Pause, stringResource(R.string.pause), Modifier.size(40.dp))
                 else Icon(Icons.Default.PlayArrow, stringResource(R.string.play), Modifier.size(40.dp))
@@ -552,10 +553,11 @@ fun PlayerScreen(
             }
         }
 
-        // A faded strip at the bottom, like the list's refresh banner: tap it
-        // or drag up to see what comes next.
+        // A bubble at the bottom with the next track: tap it or drag up to
+        // see what comes next.
         UpNextBanner(
             Modifier.graphicsLayer { alpha = 1f - queueShown },
+            next = upNext.firstOrNull()?.title,
             onClick = { settleQueue(-OPEN_VELOCITY) },
         )
         }
@@ -595,39 +597,31 @@ private const val MODE_QUEUE = 2
 private const val MODE_IGNORED = 3
 
 @Composable
-private fun UpNextBanner(modifier: Modifier, onClick: () -> Unit) {
+private fun UpNextBanner(modifier: Modifier, next: String?, onClick: () -> Unit) {
+    // The same bubble in every style and mode (canvas section 10): a rounded
+    // pill, centered, with the queue icon and the next track's title.
     Box(
-        Modifier
-            // Room between the controls and the strip.
-            .padding(top = 20.dp)
-            // Edge to edge: out past the screen's side padding.
-            .layout { measurable, constraints ->
-                val bleed = SCREEN_PADDING.roundToPx()
-                val width = constraints.maxWidth + 2 * bleed
-                val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
-            }
-            // The caller's fade applies to the full width, not to the narrower slot.
-            .then(modifier)
-            .clip(appTopShape(20.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(TextColors.playing.copy(alpha = 0.06f), TextColors.playing.copy(alpha = 0.18f))
-                )
-            )
-            .clickable(onClick = onClick)
-            // Down to the bottom of the screen; the label stays above the navigation bar.
-            .navigationBarsPadding()
-            .height(44.dp),
+        modifier.fillMaxWidth().padding(top = 18.dp, bottom = 12.dp).navigationBarsPadding(),
         contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(18.dp), tint = TextColors.title.copy(alpha = 0.8f))
+        Row(
+            Modifier
+                .inkOutline(20.dp, 0.5f)
+                .clip(appShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f))
+                .clickable(onClick = onClick)
+                .height(40.dp)
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.AutoMirrored.Filled.QueueMusic, null, Modifier.size(20.dp), tint = TextColors.title)
             Text(
-                stringResource(R.string.queue),
-                Modifier.padding(start = 4.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = TextColors.title.copy(alpha = 0.8f),
+                if (next != null) stringResource(R.string.queue) + " · " + next else stringResource(R.string.queue),
+                Modifier.padding(start = 8.dp).widthIn(max = 260.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = TextColors.title,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         }
     }
@@ -1134,7 +1128,7 @@ internal fun LivePlayerScreen(
         Button(
             onClick = onStop,
             modifier = Modifier.fillMaxWidth().pulse(bass, 1f),
-            colors = ButtonDefaults.buttonColors(containerColor = if (Painterly.on) palette.primary.pastel(0.78f) else palette.tertiary, contentColor = if (Painterly.on) Painterly.Ink else Color.Black),
+            colors = ButtonDefaults.buttonColors(containerColor = if (Painterly.on) MaterialTheme.colorScheme.primaryContainer else palette.tertiary, contentColor = if (Painterly.on) MaterialTheme.colorScheme.onPrimaryContainer else contentOn(palette.tertiary)),
         ) {
             Text(stringResource(when {
                 jam?.host == true -> R.string.jam_stop

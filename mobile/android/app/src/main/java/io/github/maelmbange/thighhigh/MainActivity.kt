@@ -139,10 +139,10 @@ class MainActivity : ComponentActivity() {
             val backdrop by viewModel.backdrop.collectAsStateWithLifecycle()
             ThighHighTheme(locked ?: dynamic) {
                 CompositionLocalProvider(LocalThemeLock provides locked, LocalSeekStyle provides seekStyle, LocalBackdrop provides backdrop) {
-                    // Dark status bar icons on the painterly paper, light ones on the classic black.
-                    val painterly = io.github.maelmbange.thighhigh.ui.Painterly.on
-                    androidx.compose.runtime.LaunchedEffect(painterly) {
-                        val bar = if (painterly) androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    // Dark status bar icons on a light interface, light ones on a dark one.
+                    val dark = io.github.maelmbange.thighhigh.ui.Painterly.isDark
+                    androidx.compose.runtime.LaunchedEffect(dark) {
+                        val bar = if (!dark) androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                         else androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                         enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
                         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
@@ -679,6 +679,7 @@ class MainActivity : ComponentActivity() {
                 onUiStyle = viewModel::setUiStyle,
                 onPaperGrain = viewModel::setPaperGrain,
                 onBrushStrength = viewModel::setBrushStrength,
+                onUiMode = viewModel::setUiMode,
             )
         }
     }

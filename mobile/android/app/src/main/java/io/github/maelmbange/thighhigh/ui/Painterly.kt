@@ -47,6 +47,9 @@ import kotlin.random.Random
 /** The look of the whole app (Settings > Apparence > Style). */
 enum class UiStyle { Classic, Painterly }
 
+/** Light or dark interface, or following the phone (the default). */
+enum class UiMode { System, Light, Dark }
+
 /**
  * The style chosen in Settings, readable anywhere (shapes are built outside
  * composition too). It is snapshot state: screens redraw when it changes.
@@ -62,18 +65,24 @@ object Painterly {
 
     const val DEFAULT_STRENGTH = 0.55f
 
-    // The painterly palette (canvas section "8 · Variante painterly").
-    val Paper = Color(0xFFE4E2DF)
-    val Card = Color(0xFFEFEDE9)
-    val CardHigh = Color(0xFFF5F3EF)
-    val Ink = Color(0xFF3E4A57)
-    val InkSoft = Color(0xFF5B6773)
-    val Teal = Color(0xFF7CC4C4)
-    val Pink = Color(0xFFF2B3C4)
-    val Rose = Color(0xFFD98BA5)
-    val Lavender = Color(0xFFB8A6D9)
-    val Sky = Color(0xFFA9D3EC)
-    val Butter = Color(0xFFF3DFA2)
+    /** Light, dark, or as the phone says (Settings > Apparence > Mode), for both styles. */
+    var mode by mutableStateOf(UiMode.System)
+    /** The mode as resolved by the theme: true when the app is dark right now. */
+    var isDark by mutableStateOf(true)
+
+    // The painterly palette (canvas sections "8 · Variante painterly" and
+    // "10 · Mode clair / sombre"): paper by day, blue-grey "painted at night".
+    val Paper: Color get() = if (isDark) Color(0xFF23262C) else Color(0xFFE4E2DF)
+    val Card: Color get() = if (isDark) Color(0xFF2E323A) else Color(0xFFEFEDE9)
+    val CardHigh: Color get() = if (isDark) Color(0xFF363B44) else Color(0xFFF5F3EF)
+    val Ink: Color get() = if (isDark) Color(0xFFECE6DC) else Color(0xFF3E4A57)
+    val InkSoft: Color get() = if (isDark) Color(0xFFB4B9C0) else Color(0xFF5B6773)
+    val Teal: Color get() = if (isDark) Color(0xFF5E9E9E) else Color(0xFF7CC4C4)
+    val Pink: Color get() = if (isDark) Color(0xFF9A6476) else Color(0xFFF2B3C4)
+    val Rose: Color get() = if (isDark) Color(0xFF7E4E62) else Color(0xFFD98BA5)
+    val Lavender: Color get() = if (isDark) Color(0xFF6F6494) else Color(0xFFB8A6D9)
+    val Sky: Color get() = if (isDark) Color(0xFF4E7489) else Color(0xFFA9D3EC)
+    val Butter: Color get() = if (isDark) Color(0xFF8C7B48) else Color(0xFFF3DFA2)
 }
 
 val Nunito = FontFamily(
@@ -214,12 +223,26 @@ private val grainTile: Bitmap by lazy {
     Bitmap.createBitmap(pixels, n, n, Bitmap.Config.ARGB_8888)
 }
 
+/** The same grain in light specks, for the dark paper. */
+private val grainTileLight: Bitmap by lazy {
+    val n = 128
+    val rnd = Random(4)
+    val pixels = IntArray(n * n) {
+        val a = (rnd.nextFloat() * rnd.nextFloat() * 200).toInt()
+        (a shl 24) or 0xF1ECE3
+    }
+    Bitmap.createBitmap(pixels, n, n, Bitmap.Config.ARGB_8888)
+}
+
 /** Paper grain over everything drawn inside, in the painterly style with the grain setting on. */
 fun Modifier.paperGrain(): Modifier = drawWithCache {
-    val brush = ShaderBrush(ImageShader(grainTile.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
+    val dark = ShaderBrush(ImageShader(grainTile.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
+    val light = ShaderBrush(ImageShader(grainTileLight.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
     onDrawWithContent {
         drawContent()
-        if (Painterly.on && Painterly.grain) drawRect(brush, alpha = 0.22f)
+        if (Painterly.on && Painterly.grain) {
+            if (Painterly.isDark) drawRect(light, alpha = 0.14f) else drawRect(dark, alpha = 0.22f)
+        }
     }
 }
 
@@ -229,7 +252,7 @@ fun Color.pastel(lightness: Float = 0.8f, maxSaturation: Float = 0.55f): Color =
 /** A color made readable as text or ink on the paper, keeping its hue. */
 fun Color.inked(lightness: Float = 0.40f, maxSaturation: Float = 0.45f): Color = withHsl(lightness, maxSaturation)
 
-private fun Color.withHsl(lightness: Float, maxSaturation: Float): Color {
+internal fun Color.withHsl(lightness: Float, maxSaturation: Float): Color {
     val hsl = FloatArray(3)
     androidx.core.graphics.ColorUtils.RGBToHSL((red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt(), hsl)
     hsl[1] = min(hsl[1], maxSaturation)
@@ -238,8 +261,12 @@ private fun Color.withHsl(lightness: Float, maxSaturation: Float): Color {
 }
 
 /** The cover palette as the painterly style shows it: inked hues that read on paper. */
-fun CoverPalette.styled(): CoverPalette =
-    if (Painterly.on) CoverPalette(primary.inked(0.42f), secondary.inked(0.38f), tertiary.inked(0.38f)) else this
+fun CoverPalette.styled(): CoverPalette = when {
+    Painterly.on && Painterly.isDark -> CoverPalette(primary.pastel(0.72f, 0.5f), secondary.pastel(0.74f, 0.45f), tertiary.pastel(0.72f, 0.45f))
+    Painterly.on -> CoverPalette(primary.inked(0.42f), secondary.inked(0.38f), tertiary.inked(0.38f))
+    !Painterly.isDark -> CoverPalette(primary.inked(0.40f, 0.75f), secondary.inked(0.38f, 0.7f), tertiary.inked(0.38f, 0.7f))
+    else -> this
+}
 
 /**
  * The big word painted in teal behind a header, like lettering on a wall.
@@ -248,7 +275,7 @@ fun CoverPalette.styled(): CoverPalette =
 @Composable
 fun PaintedWord(text: String, fontSize: TextUnit, modifier: Modifier = Modifier, color: Color = Painterly.Teal) {
     if (!Painterly.on) return
-    Box(modifier.graphicsLayer { alpha = 0.32f }) {
+    Box(modifier.graphicsLayer { alpha = if (Painterly.isDark) 0.24f else 0.32f }) {
         Text(
             text,
             fontFamily = Nunito,

@@ -41,6 +41,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Smartphone
@@ -107,6 +109,7 @@ fun SettingsScreen(
     onUiStyle: (UiStyle) -> Unit = {},
     onPaperGrain: (Boolean) -> Unit = {},
     onBrushStrength: (Float) -> Unit = {},
+    onUiMode: (UiMode) -> Unit = {},
 ) {
     val background = MaterialTheme.colorScheme.background
     Column(Modifier.fillMaxSize().background(background)) {
@@ -176,6 +179,9 @@ fun SettingsScreen(
                         preview = { StylePreview(painterly = true) },
                     ) { onUiStyle(UiStyle.Painterly) }
                 }
+                Text(stringResource(R.string.mode_title), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleSmall, color = TextColors.title)
+                Text(stringResource(R.string.mode_hint), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = TextColors.info)
+                ModePicker(Painterly.mode, onUiMode)
                 if (Painterly.on) {
                     Divider()
                     SwitchRow(
@@ -476,6 +482,31 @@ private fun SwitchRow(title: String, hint: String, checked: Boolean, onChange: (
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModePicker(selected: UiMode, onPick: (UiMode) -> Unit) {
+    val names = listOf(
+        Triple(UiMode.System, R.string.mode_system, Icons.Default.Smartphone),
+        Triple(UiMode.Light, R.string.mode_light, Icons.Default.LightMode),
+        Triple(UiMode.Dark, R.string.mode_dark, Icons.Default.DarkMode),
+    )
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        names.forEachIndexed { i, (mode, name, icon) ->
+            SegmentedButton(
+                selected = mode == selected,
+                onClick = { onPick(mode) },
+                shape = SegmentedButtonDefaults.itemShape(i, names.size),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                    activeContentColor = MaterialTheme.colorScheme.primary,
+                    inactiveContainerColor = Color.Transparent,
+                ),
+                icon = { Icon(icon, null, Modifier.size(18.dp)) },
+                label = { Text(stringResource(name), maxLines = 1, style = MaterialTheme.typography.labelMedium) },
+            )
+        }
+    }
+}
+
 @Composable
 private fun MotionPicker(selected: CoverMotion, enabled: Boolean, onPick: (CoverMotion) -> Unit) {
     val names = listOf(

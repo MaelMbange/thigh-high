@@ -46,8 +46,19 @@ fun contentOn(background: Color): Color =
  */
 @Composable
 fun ThighHighTheme(palette: CoverPalette = CoverPalette.Default, content: @Composable () -> Unit) {
+    val dark = when (Painterly.mode) {
+        UiMode.System -> androidx.compose.foundation.isSystemInDarkTheme()
+        UiMode.Light -> false
+        UiMode.Dark -> true
+    }
+    // Read outside composition too (shapes, outlines, the painterly colors).
+    if (Painterly.isDark != dark) Painterly.isDark = dark
     if (Painterly.on) {
-        PainterlyTheme(palette, content)
+        PainterlyTheme(palette, dark, content)
+        return
+    }
+    if (!dark) {
+        ClassicLightTheme(palette, content)
         return
     }
     val spec = tween<Color>(600)
@@ -95,21 +106,25 @@ fun ThighHighTheme(palette: CoverPalette = CoverPalette.Default, content: @Compo
  * with trembling hand-painted edges on every Material shape.
  */
 @Composable
-private fun PainterlyTheme(palette: CoverPalette, content: @Composable () -> Unit) {
+private fun PainterlyTheme(palette: CoverPalette, dark: Boolean, content: @Composable () -> Unit) {
     val spec = tween<Color>(600)
-    val primary by animateColorAsState(palette.primary.inked(0.42f), spec, label = "primary")
-    val secondary by animateColorAsState(palette.secondary.inked(0.38f), spec, label = "secondary")
-    val tertiary by animateColorAsState(palette.tertiary.inked(0.36f), spec, label = "tertiary")
-    val wash by animateColorAsState(palette.primary.pastel(0.80f), spec, label = "wash")
-    val washTertiary by animateColorAsState(palette.tertiary.pastel(0.82f), spec, label = "washTertiary")
+    // By day: inked hues on paper and pastel washes. At night: pastel hues on
+    // the dark paper and deep washes.
+    val primary by animateColorAsState(if (dark) palette.primary.pastel(0.72f, 0.5f) else palette.primary.inked(0.42f), spec, label = "primary")
+    val secondary by animateColorAsState(if (dark) palette.secondary.pastel(0.74f, 0.45f) else palette.secondary.inked(0.38f), spec, label = "secondary")
+    val tertiary by animateColorAsState(if (dark) palette.tertiary.pastel(0.72f, 0.45f) else palette.tertiary.inked(0.36f), spec, label = "tertiary")
+    val wash by animateColorAsState(if (dark) palette.primary.withHsl(0.36f, 0.32f) else palette.primary.pastel(0.80f), spec, label = "wash")
+    val washTertiary by animateColorAsState(if (dark) palette.tertiary.withHsl(0.34f, 0.3f) else palette.tertiary.pastel(0.82f), spec, label = "washTertiary")
     val ink = Painterly.Ink
-    val colors = androidx.compose.material3.lightColorScheme(
+    val onAccent = if (dark) Color(0xFF23262C) else Color.White
+    val scheme = if (dark) androidx.compose.material3.darkColorScheme() else androidx.compose.material3.lightColorScheme()
+    val colors = scheme.copy(
         primary = primary,
-        onPrimary = Color.White,
+        onPrimary = onAccent,
         secondary = secondary,
-        onSecondary = Color.White,
+        onSecondary = onAccent,
         tertiary = tertiary,
-        onTertiary = Color.White,
+        onTertiary = onAccent,
         primaryContainer = wash,
         onPrimaryContainer = ink,
         secondaryContainer = wash.copy(alpha = 0.7f),
@@ -118,23 +133,23 @@ private fun PainterlyTheme(palette: CoverPalette, content: @Composable () -> Uni
         onTertiaryContainer = ink,
         inversePrimary = wash,
         surfaceTint = Color.Transparent,
-        error = Color(0xFFC0443D),
+        error = if (dark) Color(0xFFE88A84) else Color(0xFFC0443D),
         background = Painterly.Paper,
         surface = Painterly.Paper,
-        surfaceContainerLowest = Color(0xFFF7F5F1),
-        surfaceContainerLow = Color(0xFFEAE8E4),
+        surfaceContainerLowest = if (dark) Color(0xFF1C1F24) else Color(0xFFF7F5F1),
+        surfaceContainerLow = if (dark) Color(0xFF292C33) else Color(0xFFEAE8E4),
         surfaceContainer = Painterly.Card,
         surfaceContainerHigh = Painterly.CardHigh,
-        surfaceContainerHighest = Color(0xFFDAD7D2),
-        surfaceVariant = Color(0xFFDCD9D4),
-        outline = Color(0xFF8A939C),
-        outlineVariant = Color(0xFFCBC7C1),
+        surfaceContainerHighest = if (dark) Color(0xFF404651) else Color(0xFFDAD7D2),
+        surfaceVariant = if (dark) Color(0xFF3A3F48) else Color(0xFFDCD9D4),
+        outline = if (dark) Color(0xFF8A9099) else Color(0xFF8A939C),
+        outlineVariant = if (dark) Color(0xFF454B55) else Color(0xFFCBC7C1),
         onBackground = ink,
         onSurface = ink,
         onSurfaceVariant = Painterly.InkSoft,
         inverseSurface = ink,
         inverseOnSurface = Painterly.Paper,
-        scrim = Color(0xFF3E4A57),
+        scrim = Color(0xFF15171B),
     )
     val base = androidx.compose.material3.Typography()
     fun androidx.compose.ui.text.TextStyle.n(weight: androidx.compose.ui.text.font.FontWeight? = null) =
@@ -158,4 +173,48 @@ private fun PainterlyTheme(palette: CoverPalette, content: @Composable () -> Uni
         extraLarge = WobblyShape(26.dp, s, 5),
     )
     MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
+}
+
+/**
+ * The classic style by day: the same layout on off-white, white cards, near
+ * black text; the cover's colors darkened so they read on white.
+ */
+@Composable
+private fun ClassicLightTheme(palette: CoverPalette, content: @Composable () -> Unit) {
+    val spec = tween<Color>(600)
+    val primary by animateColorAsState(palette.primary.inked(0.40f, 0.75f), spec, label = "primary")
+    val secondary by animateColorAsState(palette.secondary.inked(0.38f, 0.7f), spec, label = "secondary")
+    val tertiary by animateColorAsState(palette.tertiary.inked(0.38f, 0.7f), spec, label = "tertiary")
+    val background = Color(0xFFF7F5F2)
+    val colors = androidx.compose.material3.lightColorScheme(
+        primary = primary,
+        onPrimary = Color.White,
+        secondary = secondary,
+        onSecondary = Color.White,
+        tertiary = tertiary,
+        onTertiary = Color.White,
+        primaryContainer = androidx.compose.ui.graphics.lerp(Color.White, primary, 0.22f),
+        onPrimaryContainer = Color(0xFF1D1B1E),
+        secondaryContainer = primary.copy(alpha = 0.16f),
+        onSecondaryContainer = Color(0xFF1D1B1E),
+        tertiaryContainer = androidx.compose.ui.graphics.lerp(Color.White, tertiary, 0.2f),
+        onTertiaryContainer = Color(0xFF1D1B1E),
+        inversePrimary = primary,
+        surfaceTint = primary,
+        error = Color(0xFFC62828),
+        background = background,
+        surface = background,
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = Color(0xFFFBFAF8),
+        surfaceContainer = Color.White,
+        surfaceContainerHigh = Color(0xFFEFEBE6),
+        surfaceContainerHighest = Color(0xFFE6E2DC),
+        surfaceVariant = Color(0xFFEAE6E0),
+        outline = Color(0xFF8E8E95),
+        outlineVariant = Color(0xFFDDD9D3),
+        onBackground = Color(0xFF1D1B1E),
+        onSurface = Color(0xFF1D1B1E),
+        onSurfaceVariant = Color(0xFF5E5E66),
+    )
+    MaterialTheme(colorScheme = colors, content = content)
 }

@@ -513,7 +513,7 @@ fun MiniPlayer(
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .fillMaxWidth()
             .height(64.dp)
-            .shadow(if (Painterly.on) 3.dp else 10.dp, appShape(16.dp))
+            .shadow(if (Painterly.on || !Painterly.isDark) 3.dp else 10.dp, appShape(16.dp))
             .inkOutline(16.dp, 0.8f).clip(appShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onOpen)
@@ -549,7 +549,7 @@ fun MiniPlayer(
         } else {
             Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.35f), accent.copy(alpha = 0.08f)))))
         }
-        Box(Modifier.matchParentSize().background(if (Painterly.on) Painterly.Paper.copy(alpha = 0.4f) else Color(0xFF181412).copy(alpha = 0.55f)))
+        Box(Modifier.matchParentSize().background(if (Painterly.on) Painterly.Paper.copy(alpha = 0.4f) else if (Painterly.isDark) Color(0xFF181412).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.55f)))
         Row(
             Modifier.fillMaxSize().padding(start = 4.dp, end = 4.dp).graphicsLayer { translationX = offset.value * 0.5f },
             verticalAlignment = Alignment.CenterVertically,

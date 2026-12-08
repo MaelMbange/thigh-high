@@ -121,6 +121,7 @@ private const val SEEK_STYLE = "seek_style"
 private const val THEME_FIXED = "theme_fixed"
 private const val BACKDROP_ON = "backdrop_on"
 private const val UI_STYLE = "ui_style"
+private const val UI_MODE = "ui_mode"
 private const val PAPER_GRAIN = "paper_grain"
 private const val BRUSH_STRENGTH = "brush_strength"
 private const val BACKDROP_MOTION = "backdrop_motion"
@@ -205,6 +206,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         io.github.maelmbange.thighhigh.ui.Painterly.style =
             io.github.maelmbange.thighhigh.ui.UiStyle.entries.firstOrNull { it.name == settings.getString(UI_STYLE, null) }
                 ?: io.github.maelmbange.thighhigh.ui.UiStyle.Classic
+        io.github.maelmbange.thighhigh.ui.Painterly.mode =
+            io.github.maelmbange.thighhigh.ui.UiMode.entries.firstOrNull { it.name == settings.getString(UI_MODE, null) }
+                ?: io.github.maelmbange.thighhigh.ui.UiMode.System
         io.github.maelmbange.thighhigh.ui.Painterly.grain = settings.getBoolean(PAPER_GRAIN, true)
         io.github.maelmbange.thighhigh.ui.Painterly.strength =
             settings.getFloat(BRUSH_STRENGTH, io.github.maelmbange.thighhigh.ui.Painterly.DEFAULT_STRENGTH)
@@ -214,6 +218,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun setUiStyle(style: io.github.maelmbange.thighhigh.ui.UiStyle) {
         io.github.maelmbange.thighhigh.ui.Painterly.style = style
         settings.edit().putString(UI_STYLE, style.name).apply()
+    }
+
+    /** Light, dark or following the phone, for both styles. */
+    fun setUiMode(mode: io.github.maelmbange.thighhigh.ui.UiMode) {
+        io.github.maelmbange.thighhigh.ui.Painterly.mode = mode
+        settings.edit().putString(UI_MODE, mode.name).apply()
     }
 
     fun setPaperGrain(on: Boolean) {
