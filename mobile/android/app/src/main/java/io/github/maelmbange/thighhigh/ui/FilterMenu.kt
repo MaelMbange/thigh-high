@@ -191,7 +191,7 @@ fun FilterSheet(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(28.dp),
+                shape = appShape(28.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -279,7 +279,7 @@ fun FilterSheet(
 private fun ValueRow(field: FilterField, value: String, count: Int, selected: Boolean, coverId: Long?, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val unknown = value == FilterField.UNKNOWN
-    val shape = RoundedCornerShape(14.dp)
+    val shape = appShape(14.dp)
     Row(
         Modifier
             .fillMaxWidth()

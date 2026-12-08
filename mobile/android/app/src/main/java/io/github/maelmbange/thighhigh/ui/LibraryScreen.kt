@@ -231,7 +231,7 @@ private fun SearchBar(query: String, onQueryChange: (String) -> Unit) {
             }
         },
         singleLine = true,
-        shape = RoundedCornerShape(28.dp),
+        shape = appShape(28.dp),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         colors = TextFieldDefaults.colors(
@@ -274,7 +274,7 @@ private fun ListHeader(count: Int?, onShufflePlay: () -> Unit) {
 @Composable
 private fun QuickChip(label: String, selected: Boolean, dot: Color?, onClick: () -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(10.dp)
+    val shape = appShape(10.dp)
     Row(
         Modifier.height(32.dp).clip(shape)
             .then(if (selected) Modifier.background(primary.copy(alpha = 0.24f)) else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape))
@@ -321,7 +321,7 @@ private fun ActiveFilter(filter: Filter, onClear: () -> Unit) {
         FilterField.Genre -> TextColors.genre
         FilterField.Album -> MaterialTheme.colorScheme.primary
     }
-    val shape = RoundedCornerShape(16.dp)
+    val shape = appShape(16.dp)
     Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)) {
         Row(
             Modifier.height(32.dp).clip(shape).background(tint.copy(alpha = 0.18f)).border(1.dp, tint.copy(alpha = 0.35f), shape)
@@ -355,7 +355,7 @@ private fun ActiveFilter(filter: Filter, onClear: () -> Unit) {
 @Composable
 private fun GenreScanBanner(scan: GenreScan, onHide: () -> Unit = {}) {
     val tint = TextColors.genre
-    val shape = RoundedCornerShape(14.dp)
+    val shape = appShape(14.dp)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(shape)
             .background(tint.copy(alpha = 0.10f)).border(1.dp, tint.copy(alpha = 0.25f), shape)
@@ -441,7 +441,7 @@ fun TrackRow(track: Track, current: Boolean, animate: Boolean, onLongClick: () -
     // The current track sits in a lightly tinted card, its title in the
     // cover's main color and the bars moving over its cover.
     val primary = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(14.dp)
+    val shape = appShape(14.dp)
     Row(
         Modifier.fillMaxWidth()
             .then(
@@ -513,8 +513,8 @@ fun MiniPlayer(
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .fillMaxWidth()
             .height(64.dp)
-            .shadow(10.dp, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
+            .shadow(if (Painterly.on) 3.dp else 10.dp, appShape(16.dp))
+            .inkOutline(16.dp, 0.8f).clip(appShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onOpen)
             .pointerInput(onNext, onPrevious) {
@@ -549,7 +549,7 @@ fun MiniPlayer(
         } else {
             Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.35f), accent.copy(alpha = 0.08f)))))
         }
-        Box(Modifier.matchParentSize().background(Color(0xFF181412).copy(alpha = 0.55f)))
+        Box(Modifier.matchParentSize().background(if (Painterly.on) Painterly.Paper.copy(alpha = 0.4f) else Color(0xFF181412).copy(alpha = 0.55f)))
         Row(
             Modifier.fillMaxSize().padding(start = 4.dp, end = 4.dp).graphicsLayer { translationX = offset.value * 0.5f },
             verticalAlignment = Alignment.CenterVertically,

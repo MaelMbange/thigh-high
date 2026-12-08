@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -50,6 +51,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.maelmbange.thighhigh.R
 import io.github.maelmbange.thighhigh.library.Playlist
 import io.github.maelmbange.thighhigh.library.Track
@@ -91,6 +93,8 @@ fun HomeScreen(
     ) {
         item(key = "bento") {
             BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+                // Painterly style: a big word painted on the wall behind the grid.
+                PaintedWord("HIGH", 140.sp, Modifier.align(Alignment.TopEnd).offset(x = 36.dp, y = 40.dp))
                 val gap = 10.dp
                 val cell = (maxWidth - gap * 3) / 4
                 Column {
@@ -202,19 +206,23 @@ private fun FavoritesTile(count: Int, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(
         modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(listOf(colors.primary, lerp(colors.secondary, Color.Black, 0.25f))))
+            .inkOutline(20.dp).clip(appShape(20.dp))
+            .background(
+                if (Painterly.on) Brush.linearGradient(listOf(colors.primaryContainer, colors.tertiaryContainer))
+                else Brush.linearGradient(listOf(colors.primary, lerp(colors.secondary, Color.Black, 0.25f))),
+            )
             .clickable(onClick = onClick)
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Icon(Icons.Default.Favorite, null, Modifier.size(28.dp), tint = contentOn(colors.primary))
+        val on = if (Painterly.on) colors.onPrimaryContainer else contentOn(colors.primary)
+        Icon(Icons.Default.Favorite, null, Modifier.size(28.dp), tint = if (Painterly.on) Color.White else on)
         Column {
-            Text(stringResource(R.string.favorites), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = contentOn(colors.primary))
+            Text(stringResource(R.string.favorites), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = on)
             Text(
                 pluralStringResource(R.plurals.track_count, count, count),
                 style = MaterialTheme.typography.bodySmall,
-                color = contentOn(colors.primary).copy(alpha = 0.85f),
+                color = on.copy(alpha = 0.85f),
             )
         }
     }
@@ -225,7 +233,7 @@ private fun FavoritesTile(count: Int, modifier: Modifier, onClick: () -> Unit) {
 private fun AllTile(count: Int?, coverIds: List<Long>, modifier: Modifier, onClick: () -> Unit) {
     Row(
         modifier
-            .clip(RoundedCornerShape(16.dp))
+            .inkOutline(16.dp).clip(appShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
@@ -246,12 +254,12 @@ private fun AllTile(count: Int?, coverIds: List<Long>, modifier: Modifier, onCli
 private fun RecentTile(track: Track?, playing: Boolean, size: androidx.compose.ui.unit.Dp, onPlay: (Track) -> Unit, onLongClick: (Track) -> Unit) {
     val modifier = Modifier.size(size)
     if (track == null) {
-        Box(modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer))
+        Box(modifier.inkOutline(16.dp).clip(appShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer))
         return
     }
     Box(
         modifier
-            .clip(RoundedCornerShape(16.dp))
+            .inkOutline(16.dp).clip(appShape(16.dp))
             .combinedClickable(onClick = { onPlay(track) }, onLongClick = { onLongClick(track) }),
     ) {
         PlaylistCover(listOf(track.id), size, corner = 16.dp)
@@ -270,7 +278,7 @@ private fun PlaylistCard(playlist: Playlist, coverIds: List<Long>, modifier: Mod
     Row(
         modifier
             .height(72.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .inkOutline(16.dp).clip(appShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(start = 10.dp, end = 12.dp),
@@ -299,7 +307,7 @@ private fun JamCard(onClick: () -> Unit) {
             .padding(start = 16.dp, end = 16.dp, top = 10.dp)
             .fillMaxWidth()
             .height(68.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .inkOutline(16.dp).clip(appShape(16.dp))
             .background(primary.copy(alpha = 0.08f))
             .drawBehind {
                 drawRoundRect(
@@ -355,7 +363,7 @@ fun FavoritesIcon(size: Int = 56) {
     Box(
         Modifier
             .size(size.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(appShape(10.dp))
             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
         contentAlignment = Alignment.Center,
     ) {
@@ -367,11 +375,15 @@ fun FavoritesIcon(size: Int = 56) {
 @Composable
 fun FavoritesHero(size: Int = 148) {
     val primary = MaterialTheme.colorScheme.primary
+    val colors = MaterialTheme.colorScheme
     Box(
         Modifier
             .size(size.dp)
-            .clip(RoundedCornerShape((size * 0.19f).dp))
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(primary, lerp(primary, Color.Black, 0.45f)))),
+            .inkOutline((size * 0.19f).dp).clip(appShape((size * 0.19f).dp))
+            .background(
+                if (Painterly.on) androidx.compose.ui.graphics.Brush.linearGradient(listOf(colors.primaryContainer, colors.tertiaryContainer))
+                else androidx.compose.ui.graphics.Brush.linearGradient(listOf(primary, lerp(primary, Color.Black, 0.45f))),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(Icons.Default.Favorite, null, Modifier.size((size * 0.43f).dp), tint = Color.White)

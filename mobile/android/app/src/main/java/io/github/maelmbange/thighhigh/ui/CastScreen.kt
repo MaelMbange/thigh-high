@@ -293,7 +293,7 @@ private fun noticeText(notice: CastNotice): String = stringResource(
 @Composable
 private fun CastCard(modifier: Modifier = Modifier, padding: androidx.compose.ui.unit.Dp = 16.dp, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(padding),
+        modifier.fillMaxWidth().clip(appShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(padding),
         content = content,
     )
 }
@@ -303,7 +303,7 @@ private fun CastCard(modifier: Modifier = Modifier, padding: androidx.compose.ui
 private fun IconTile(icon: ImageVector, filled: Boolean = false, size: Int = 48) {
     val primary = MaterialTheme.colorScheme.primary
     Box(
-        Modifier.size(size.dp).clip(RoundedCornerShape((size / 3.4f).dp)).background(if (filled) primary else primary.copy(alpha = 0.18f)),
+        Modifier.size(size.dp).clip(appShape((size / 3.4f).dp)).background(if (filled) primary else primary.copy(alpha = 0.18f)),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, null, Modifier.size((size / 2).dp), tint = if (filled) MaterialTheme.colorScheme.onPrimary else primary) }
 }
@@ -353,8 +353,8 @@ private fun Choice(onBroadcast: () -> Unit, onListen: () -> Unit, onJam: () -> U
             OptionCard(Icons.Default.Groups, stringResource(R.string.jam), stringResource(R.string.jam_hint), onClick = onJam)
         }
         Row(
-            Modifier.padding(top = 16.dp, bottom = 24.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)).padding(14.dp),
+            Modifier.padding(top = 16.dp, bottom = 24.dp).fillMaxWidth().clip(appShape(16.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, appShape(16.dp)).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconTile(Icons.Default.Lock, size = 32)
@@ -368,7 +368,7 @@ private fun OptionCard(icon: ImageVector, title: String, hint: String, primary: 
     val accent = MaterialTheme.colorScheme.primary
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = appShape(20.dp),
         color = if (primary) androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceContainer, accent, 0.14f) else MaterialTheme.colorScheme.surfaceContainer,
         border = if (primary) androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.35f)) else null,
         modifier = Modifier.fillMaxWidth(),
@@ -391,7 +391,7 @@ private fun OptionCard(icon: ImageVector, title: String, hint: String, primary: 
 @Composable
 private fun OpenChoice(open: Boolean, onSetOpen: (Boolean) -> Unit) {
     val options = listOf(true to R.string.cast_open, false to R.string.cast_mode_code)
-    val shape = RoundedCornerShape(24.dp)
+    val shape = appShape(24.dp)
     Row(Modifier.fillMaxWidth().height(48.dp).clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)) {
         options.forEachIndexed { i, (value, label) ->
             val selected = open == value
@@ -469,7 +469,7 @@ private fun Broadcast(
                 OpenChoice(open, onSetOpen)
                 if (running != null && !open) {
                     Row(
-                        Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        Modifier.padding(top = 14.dp).fillMaxWidth().clip(appShape(16.dp))
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)
                             .testTag("castCode"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -532,7 +532,7 @@ private fun Broadcast(
 private fun JamStart(state: CastUi.ReadyToBroadcast, onSetOpen: (Boolean) -> Unit, onStart: () -> Unit, onJoin: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(20.dp),
+            Modifier.fillMaxWidth().clip(appShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(20.dp),
         ) {
             Box(
                 Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
@@ -572,7 +572,7 @@ private fun JamStart(state: CastUi.ReadyToBroadcast, onSetOpen: (Boolean) -> Uni
                 color = TextColors.info,
             )
             Row(
-                Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                Modifier.padding(top = 16.dp).fillMaxWidth().clip(appShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -597,7 +597,7 @@ private fun JamStart(state: CastUi.ReadyToBroadcast, onSetOpen: (Boolean) -> Uni
         )
         Surface(
             onClick = onJoin,
-            shape = RoundedCornerShape(16.dp),
+            shape = appShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -795,7 +795,7 @@ private fun Browsing(ui: CastUi.Browsing, onConnect: (Found) -> Unit, onBack: ()
         items(ui.found, key = { it.key }) { device ->
             Surface(
                 onClick = { onConnect(device) },
-                shape = RoundedCornerShape(20.dp),
+                shape = appShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth().testTag("castDevice"),
             ) {
@@ -875,9 +875,9 @@ private fun AskCode(ui: CastUi.AskingCode, onSubmit: (String) -> Unit, onCancel:
                     repeat(6) { i ->
                         val active = i == code.length
                         Box(
-                            Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(12.dp))
+                            Modifier.weight(1f).height(56.dp).clip(appShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(if (active) 2.dp else 1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
+                                .border(if (active) 2.dp else 1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, appShape(12.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(code.getOrNull(i)?.toString() ?: "", color = TextColors.title, fontSize = 24.sp, fontWeight = FontWeight.Medium)

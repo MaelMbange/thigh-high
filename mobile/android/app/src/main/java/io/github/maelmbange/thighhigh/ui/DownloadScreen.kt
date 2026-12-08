@@ -112,7 +112,7 @@ fun DownloadScreen(
         item(key = "field") {
             // One field and one button: "Coller" pastes and starts, or "Télécharger" what was typed.
             Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(16.dp))
+                Modifier.fillMaxWidth().padding(top = 8.dp).clip(appShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -204,7 +204,7 @@ private fun GroupTitle(text: String, action: @Composable () -> Unit = {}) {
 @Composable
 private fun DoneRow(job: DownloadJob, onDismiss: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+        Modifier.fillMaxWidth().clip(appShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -230,7 +230,7 @@ private fun DoneRow(job: DownloadJob, onDismiss: () -> Unit) {
 private fun YtDlpRow(state: YtDlpState, onUpdate: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(12.dp),
+        shape = appShape(12.dp),
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
     ) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {

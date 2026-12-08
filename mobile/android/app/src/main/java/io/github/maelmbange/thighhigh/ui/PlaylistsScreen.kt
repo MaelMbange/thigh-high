@@ -262,7 +262,7 @@ private fun PlaylistGrid(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .inkOutline(18.dp).clip(appShape(18.dp))
                     .background(accent.copy(alpha = 0.10f))
                     .drawBehind {
                         drawRoundRect(
@@ -278,7 +278,7 @@ private fun PlaylistGrid(
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(accent), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(36.dp).clip(appShape(10.dp)).background(accent), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.Add, null, tint = MaterialTheme.colorScheme.onPrimary)
                 }
                 Text(
@@ -319,7 +319,7 @@ private fun PlaylistGrid(
                             scaleY = 1.04f
                             rotationZ = 3f
                             shadowElevation = 16.dp.toPx()
-                            shape = RoundedCornerShape(20.dp)
+                            shape = appShape(20.dp)
                         }
                     }
                     .testTag("playlistTile"),
@@ -327,9 +327,9 @@ private fun PlaylistGrid(
                 val side = maxWidth - 20.dp
                 Column(
                     Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .inkOutline(20.dp).clip(appShape(20.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .then(if (lifted) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp)) else Modifier)
+                        .then(if (lifted) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, appShape(20.dp)) else Modifier)
                         // The press of a drag (or of the long press) isn't a tap.
                         .clickable { if (dragged == null) onOpen(playlist) }
                         .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp),
@@ -482,7 +482,7 @@ fun PlaylistDetail(
             }
             if (editable && !searching) Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(16.dp)) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = appShape(16.dp)) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.rename)) },
                         leadingIcon = { Icon(Icons.Default.Edit, null) },

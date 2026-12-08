@@ -369,4 +369,14 @@
     <string name="download_running">En cours · %1$d</string>
     <string name="download_finished">Terminés</string>
     <string name="download_clear">Effacer</string>
+    <string name="style_title">Style</string>
+    <string name="style_classic">Classique</string>
+    <string name="style_classic_short">Sombre et net</string>
+    <string name="style_painterly">Painterly</string>
+    <string name="style_painterly_short">Peint à la main, pastel</string>
+    <string name="paper_grain_title">Grain du papier</string>
+    <string name="paper_grain_hint">Texture légère sur tout l\'écran</string>
+    <string name="brush_strength_title">Force du pinceau</string>
+    <string name="brush_clean">Net</string>
+    <string name="brush_painted">Très peint</string>
 </resources>

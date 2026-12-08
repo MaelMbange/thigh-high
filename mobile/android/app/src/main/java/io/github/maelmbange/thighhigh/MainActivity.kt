@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.material3.TopAppBarDefaults
 import io.github.maelmbange.thighhigh.ui.barTint
+import io.github.maelmbange.thighhigh.ui.paperGrain
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
@@ -138,7 +139,15 @@ class MainActivity : ComponentActivity() {
             val backdrop by viewModel.backdrop.collectAsStateWithLifecycle()
             ThighHighTheme(locked ?: dynamic) {
                 CompositionLocalProvider(LocalThemeLock provides locked, LocalSeekStyle provides seekStyle, LocalBackdrop provides backdrop) {
-                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    // Dark status bar icons on the painterly paper, light ones on the classic black.
+                    val painterly = io.github.maelmbange.thighhigh.ui.Painterly.on
+                    androidx.compose.runtime.LaunchedEffect(painterly) {
+                        val bar = if (painterly) androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                        else androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
+                        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+                    }
+                    Surface(Modifier.fillMaxSize().paperGrain(), color = MaterialTheme.colorScheme.background) {
                         App(viewModel)
                     }
                 }
@@ -667,6 +676,9 @@ class MainActivity : ComponentActivity() {
                 onBackdrop = viewModel::setBackdrop,
                 deviceName = viewModel.cast.deviceName,
                 onBack = { settingsOpen = false },
+                onUiStyle = viewModel::setUiStyle,
+                onPaperGrain = viewModel::setPaperGrain,
+                onBrushStrength = viewModel::setBrushStrength,
             )
         }
     }

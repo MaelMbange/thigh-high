@@ -112,7 +112,7 @@ internal fun JamScreen(
                 if (jam.host) {
                     Row(
                         Modifier
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(appShape(16.dp))
                             .background(palette.primary.copy(alpha = 0.18f))
                             .clickable { jam.onSettings?.invoke() }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -131,7 +131,7 @@ internal fun JamScreen(
                 } else {
                     Text(
                         stringResource(R.string.jam_guest),
-                        Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+                        Modifier.border(1.dp, MaterialTheme.colorScheme.outline, appShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelMedium,
                         color = TextColors.info,
                     )
@@ -259,7 +259,7 @@ private fun NowCard(
         Modifier
             .padding(top = 16.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(appShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f))
             .padding(12.dp),
     ) {
@@ -270,7 +270,7 @@ private fun NowCard(
             color = palette.primary,
         )
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(56.dp).clip(appShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                 val bitmap = track?.cover
                 if (bitmap != null) {
                     Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -350,7 +350,7 @@ private fun QueueRow(entry: PoolTrack, mine: Boolean, removable: Boolean, onRemo
             Modifier.fillMaxWidth().heightIn(min = 60.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp).clip(appShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                 if (entry.ready) Icon(Icons.Default.MusicNote, null, Modifier.size(20.dp), tint = TextColors.info)
                 else CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             }
@@ -392,7 +392,7 @@ private fun QueueRow(entry: PoolTrack, mine: Boolean, removable: Boolean, onRemo
             // Only drawn while the row moves, so the backdrop shows through otherwise.
             if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
                 Box(
-                    Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(DeleteRed.copy(alpha = 0.85f)).padding(end = 20.dp),
+                    Modifier.fillMaxSize().clip(appShape(10.dp)).background(DeleteRed.copy(alpha = 0.85f)).padding(end = 20.dp),
                     contentAlignment = Alignment.CenterEnd,
                 ) { Icon(Icons.Default.Delete, null, tint = Color.White) }
             }

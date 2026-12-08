@@ -104,6 +104,9 @@ fun SettingsScreen(
     onBackdrop: (Backdrop) -> Unit,
     deviceName: String,
     onBack: () -> Unit,
+    onUiStyle: (UiStyle) -> Unit = {},
+    onPaperGrain: (Boolean) -> Unit = {},
+    onBrushStrength: (Float) -> Unit = {},
 ) {
     val background = MaterialTheme.colorScheme.background
     Column(Modifier.fillMaxSize().background(background)) {
@@ -155,6 +158,44 @@ fun SettingsScreen(
             }
 
             Group(stringResource(R.string.settings_appearance))
+            Card {
+                Title(stringResource(R.string.style_title), null)
+                Row(Modifier.padding(top = 12.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PreviewChoice(
+                        !Painterly.on,
+                        stringResource(R.string.style_classic),
+                        stringResource(R.string.style_classic_short),
+                        Modifier.weight(1f),
+                        preview = { StylePreview(painterly = false) },
+                    ) { onUiStyle(UiStyle.Classic) }
+                    PreviewChoice(
+                        Painterly.on,
+                        stringResource(R.string.style_painterly),
+                        stringResource(R.string.style_painterly_short),
+                        Modifier.weight(1f),
+                        preview = { StylePreview(painterly = true) },
+                    ) { onUiStyle(UiStyle.Painterly) }
+                }
+                if (Painterly.on) {
+                    Divider()
+                    SwitchRow(
+                        stringResource(R.string.paper_grain_title),
+                        stringResource(R.string.paper_grain_hint),
+                        Painterly.grain,
+                    ) { onPaperGrain(it) }
+                    Text(stringResource(R.string.brush_strength_title), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge, color = TextColors.title)
+                    Slider(
+                        value = Painterly.strength,
+                        onValueChange = onBrushStrength,
+                        colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                    )
+                    Row {
+                        Text(stringResource(R.string.brush_clean), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = TextColors.info)
+                        Text(stringResource(R.string.brush_painted), style = MaterialTheme.typography.labelSmall, color = TextColors.info)
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             Card {
                 Title(stringResource(R.string.theme_title), null)
                 Row(Modifier.padding(top = 12.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -219,7 +260,7 @@ fun SettingsScreen(
                 Title(stringResource(R.string.app_icon_title), stringResource(R.string.app_icon_short))
                 AppIconPicker(Modifier.padding(top = 14.dp))
                 Row(
-                    Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    Modifier.padding(top = 14.dp).fillMaxWidth().clip(appShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -261,7 +302,7 @@ private fun Group(title: String) {
 @Composable
 private fun Card(padding: androidx.compose.ui.unit.Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(padding),
+        Modifier.fillMaxWidth().inkOutline(16.dp, 0.55f).clip(appShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(padding),
         content = content,
     )
 }
@@ -288,9 +329,9 @@ private fun PulseChips(selected: PulseSource, onPick: (PulseSource) -> Unit) {
             val accent = MaterialTheme.colorScheme.primary
             Row(
                 Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(appShape(10.dp))
                     .background(if (on) accent.copy(alpha = 0.22f) else Color.Transparent)
-                    .border(1.dp, if (on) Color.Transparent else MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                    .border(1.dp, if (on) Color.Transparent else MaterialTheme.colorScheme.outline, appShape(10.dp))
                     .selectable(on, role = Role.RadioButton) { onPick(source) }
                     .heightIn(min = 36.dp)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -335,7 +376,7 @@ private fun PreviewChoice(
     preview: @Composable () -> Unit,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = appShape(12.dp)
     Column(
         modifier
             .clip(shape)
@@ -348,6 +389,32 @@ private fun PreviewChoice(
         Box(Modifier.height(40.dp), contentAlignment = Alignment.CenterStart) { preview() }
         Text(name, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall, color = TextColors.title)
         Text(detail, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = TextColors.info)
+    }
+}
+
+/** A tiny drawing of each style: a dark card with a crisp chip, or paper with painted blobs. */
+@Composable
+private fun StylePreview(painterly: Boolean) {
+    if (!painterly) {
+        Row(
+            Modifier.size(width = 120.dp, height = 36.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF1E1E1E)).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFE8A54B)))
+            Box(Modifier.width(60.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF9A9A9A)))
+        }
+    } else {
+        val s = Painterly.strength.coerceAtLeast(0.4f)
+        Row(
+            Modifier.size(width = 120.dp, height = 36.dp).clip(WobblyShape(10.dp, s, 21)).background(Painterly.Paper).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            listOf(Painterly.Pink, Painterly.Sky, Painterly.Lavender).forEachIndexed { i, c ->
+                Box(Modifier.size(22.dp).clip(WobblyShape(8.dp, s, 30 + i)).background(c).border(1.5.dp, Painterly.Ink.copy(alpha = 0.6f), WobblyShape(8.dp, s, 40 + i)))
+            }
+        }
     }
 }
 
@@ -437,7 +504,7 @@ private fun MotionPicker(selected: CoverMotion, enabled: Boolean, onPick: (Cover
 @Composable
 private fun InfoRow(icon: ImageVector, title: String, value: String, chevron: Boolean = false, onClick: (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().clip(appShape(12.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .heightIn(min = 56.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -479,7 +546,7 @@ internal fun AppIconPicker(modifier: Modifier = Modifier) {
 @Composable
 private fun IconTile(icon: AppIcon, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
-    val shape = RoundedCornerShape(14.dp)
+    val shape = appShape(14.dp)
     Column(
         modifier
             .clip(shape)
@@ -494,7 +561,7 @@ private fun IconTile(icon: AppIcon, label: String, selected: Boolean, modifier: 
         } else {
             Brush.verticalGradient(listOf(icon.top, icon.bottom))
         }
-        Box(Modifier.size(56.dp).clip(RoundedCornerShape(13.dp)).background(brush), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(56.dp).clip(appShape(13.dp)).background(brush), contentAlignment = Alignment.Center) {
             // The foreground is drawn on a 108 dp canvas whose visible part is the middle 72 dp.
             Image(
                 painterResource(R.drawable.ic_launcher_foreground),

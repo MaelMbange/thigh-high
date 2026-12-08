@@ -71,7 +71,7 @@ val LocalThumbnailLoader = staticCompositionLocalOf<ThumbnailLoader> { Thumbnail
  */
 @Composable
 fun PlaylistCover(trackIds: List<Long>, size: Dp, modifier: Modifier = Modifier, corner: Dp = size / 5) {
-    val box = modifier.size(size).clip(RoundedCornerShape(corner))
+    val box = modifier.size(size).inkOutline(corner, 0.5f).clip(appShape(corner))
     when {
         trackIds.isEmpty() -> Box(
             box.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
@@ -115,7 +115,7 @@ fun TrackThumb(
     dim: Boolean = false,
     overlay: (@Composable () -> Unit)? = null,
 ) {
-    Box(modifier.size(size).clip(RoundedCornerShape(size / 5)), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).inkOutline(size / 5, 0.5f).clip(appShape(size / 5)), contentAlignment = Alignment.Center) {
         if (trackId != null) {
             CoverTile(trackId, Modifier.fillMaxSize())
         } else {

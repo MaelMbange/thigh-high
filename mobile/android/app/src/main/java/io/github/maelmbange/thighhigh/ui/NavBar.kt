@@ -106,8 +106,8 @@ private fun NavTab(item: NavItem, index: Int, selected: Boolean, position: () ->
                     alpha = near
                     scaleX = 0.6f + 0.4f * near
                 }
-                .clip(RoundedCornerShape(16.dp))
-                .background(accent.copy(alpha = 0.24f)),
+                .clip(appShape(16.dp))
+                .background(if (Painterly.on) MaterialTheme.colorScheme.primaryContainer else accent.copy(alpha = 0.24f)),
         )
         Icon(
             item.icon,

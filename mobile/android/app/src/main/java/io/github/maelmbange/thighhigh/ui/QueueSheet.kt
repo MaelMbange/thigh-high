@@ -135,7 +135,7 @@ fun QueuePanel(
                 }
                 .statusBarsPadding()
                 .padding(top = 48.dp)
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .clip(appTopShape(24.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .navigationBarsPadding(),
         ) {

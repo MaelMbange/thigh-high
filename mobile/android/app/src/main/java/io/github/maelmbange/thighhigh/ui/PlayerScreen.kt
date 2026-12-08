@@ -171,7 +171,7 @@ fun PlayerScreen(
     // swapped in one frame when it lands; the colors follow the picture
     // shown, so they change with it rather than when the new cover is read.
     var shownCover by remember { mutableStateOf(cover) }
-    val palette = LocalThemeLock.current ?: shownCover.palette
+    val palette = (LocalThemeLock.current ?: shownCover.palette).styled()
     var showCover by rememberSaveable { mutableStateOf(true) }
     // The lyrics are looked up only while they are on screen.
     androidx.compose.runtime.DisposableEffect(showCover) {
@@ -536,8 +536,9 @@ fun PlayerScreen(
             }
             FilledIconButton(
                 onClick = onTogglePlay,
-                modifier = Modifier.size(72.dp).pulse(bass, 3f),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.tertiary, contentColor = Color.Black),
+                modifier = Modifier.size(72.dp).pulse(bass, 3f).inkOutline(36.dp, 0.85f),
+                shape = if (Painterly.on) WobblyShape(36.dp, Painterly.strength, 7) else IconButtonDefaults.filledShape,
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (Painterly.on) palette.primary.pastel(0.78f) else palette.tertiary, contentColor = if (Painterly.on) Painterly.Ink else Color.Black),
             ) {
                 if (playback.isPlaying) Icon(Icons.Default.Pause, stringResource(R.string.pause), Modifier.size(40.dp))
                 else Icon(Icons.Default.PlayArrow, stringResource(R.string.play), Modifier.size(40.dp))
@@ -608,7 +609,7 @@ private fun UpNextBanner(modifier: Modifier, onClick: () -> Unit) {
             }
             // The caller's fade applies to the full width, not to the narrower slot.
             .then(modifier)
-            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .clip(appTopShape(20.dp))
             .background(
                 Brush.verticalGradient(
                     listOf(TextColors.playing.copy(alpha = 0.06f), TextColors.playing.copy(alpha = 0.18f))
@@ -634,12 +635,12 @@ private fun UpNextBanner(modifier: Modifier, onClick: () -> Unit) {
 
 @Composable
 private fun CoverArt(cover: Cover, modifier: Modifier) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = appShape(16.dp)
     if (cover.bitmap != null) {
         Image(
             cover.bitmap.asImageBitmap(),
             contentDescription = null,
-            modifier = modifier.clip(shape),
+            modifier = modifier.inkOutline(16.dp, 0.8f).clip(shape),
             contentScale = ContentScale.Crop,
         )
     } else {
@@ -1002,7 +1003,7 @@ internal fun LivePlayerScreen(
         JamScreen(from, track, playing, positionMs, jam, onStop)
         return
     }
-    val palette = LocalThemeLock.current ?: track?.palette ?: CoverPalette.Default
+    val palette = (LocalThemeLock.current ?: track?.palette ?: CoverPalette.Default).styled()
     var poolOpen by rememberSaveable { mutableStateOf(false) }
     var picking by rememberSaveable { mutableStateOf(false) }
     val background = MaterialTheme.colorScheme.background
@@ -1133,7 +1134,7 @@ internal fun LivePlayerScreen(
         Button(
             onClick = onStop,
             modifier = Modifier.fillMaxWidth().pulse(bass, 1f),
-            colors = ButtonDefaults.buttonColors(containerColor = palette.tertiary, contentColor = Color.Black),
+            colors = ButtonDefaults.buttonColors(containerColor = if (Painterly.on) palette.primary.pastel(0.78f) else palette.tertiary, contentColor = if (Painterly.on) Painterly.Ink else Color.Black),
         ) {
             Text(stringResource(when {
                 jam?.host == true -> R.string.jam_stop

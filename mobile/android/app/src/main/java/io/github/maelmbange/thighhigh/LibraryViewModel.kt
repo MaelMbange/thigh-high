@@ -120,6 +120,9 @@ private const val PULSE_SOURCE = "pulse_source"
 private const val SEEK_STYLE = "seek_style"
 private const val THEME_FIXED = "theme_fixed"
 private const val BACKDROP_ON = "backdrop_on"
+private const val UI_STYLE = "ui_style"
+private const val PAPER_GRAIN = "paper_grain"
+private const val BRUSH_STRENGTH = "brush_strength"
 private const val BACKDROP_MOTION = "backdrop_motion"
 private const val BACKDROP_INTENSITY = "backdrop_intensity"
 private const val THEME_TRACK_ID = "theme_track_id"
@@ -195,6 +198,32 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         val value = fixed && _themeTrack.value != null
         _themeFixed.value = value
         settings.edit().putBoolean(THEME_FIXED, value).apply()
+    }
+
+    init {
+        // The app's style lives in Painterly (snapshot state read by every screen).
+        io.github.maelmbange.thighhigh.ui.Painterly.style =
+            io.github.maelmbange.thighhigh.ui.UiStyle.entries.firstOrNull { it.name == settings.getString(UI_STYLE, null) }
+                ?: io.github.maelmbange.thighhigh.ui.UiStyle.Classic
+        io.github.maelmbange.thighhigh.ui.Painterly.grain = settings.getBoolean(PAPER_GRAIN, true)
+        io.github.maelmbange.thighhigh.ui.Painterly.strength =
+            settings.getFloat(BRUSH_STRENGTH, io.github.maelmbange.thighhigh.ui.Painterly.DEFAULT_STRENGTH)
+    }
+
+    /** Classic (dark) or painterly (hand-painted, light) look, from Settings. */
+    fun setUiStyle(style: io.github.maelmbange.thighhigh.ui.UiStyle) {
+        io.github.maelmbange.thighhigh.ui.Painterly.style = style
+        settings.edit().putString(UI_STYLE, style.name).apply()
+    }
+
+    fun setPaperGrain(on: Boolean) {
+        io.github.maelmbange.thighhigh.ui.Painterly.grain = on
+        settings.edit().putBoolean(PAPER_GRAIN, on).apply()
+    }
+
+    fun setBrushStrength(value: Float) {
+        io.github.maelmbange.thighhigh.ui.Painterly.strength = value
+        settings.edit().putFloat(BRUSH_STRENGTH, value).apply()
     }
 
     private val _backdrop = MutableStateFlow(

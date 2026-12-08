@@ -187,6 +187,10 @@ The repository is a Cargo workspace:
   (GPL-3.0) to run it on Android.
 - [FFmpeg](https://ffmpeg.org) for decoding and conversion.
 - [LRCLIB](https://lrclib.net) for synced lyrics.
+- [Nunito](https://github.com/googlefonts/nunito), © 2014 The Nunito Project
+  Authors, under the SIL Open Font License 1.1
+  ([`assets/LICENSE-nunito.txt`](assets/LICENSE-nunito.txt)), for the
+  painterly style.
 - [ratatui](https://ratatui.rs), [rodio](https://github.com/RustAudio/rodio),
   [lofty](https://github.com/Serial-ATA/lofty-rs),
   [tract](https://github.com/sonos/tract) and
@@ -199,6 +203,7 @@ above.
 
 thigh-high's own code is released under the [MIT license](LICENSE).
 Third-party parts keep their own licenses: the MusiCNN model is under the ISC
-license ([`assets/LICENSE-musicnn.txt`](assets/LICENSE-musicnn.txt)), and the
+license ([`assets/LICENSE-musicnn.txt`](assets/LICENSE-musicnn.txt)), the
+Nunito font is under the SIL Open Font License 1.1, and the
 Android APK bundles youtubedl-android, which is under GPL-3.0, so an APK you
 build and share is covered by the GPL-3.0 as a whole.

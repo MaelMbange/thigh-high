@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
 
 /** Red of the delete action, the one color that never follows the cover. */
 val DeleteRed = Color(0xFFE5534B)
@@ -45,6 +46,10 @@ fun contentOn(background: Color): Color =
  */
 @Composable
 fun ThighHighTheme(palette: CoverPalette = CoverPalette.Default, content: @Composable () -> Unit) {
+    if (Painterly.on) {
+        PainterlyTheme(palette, content)
+        return
+    }
     val spec = tween<Color>(600)
     val primary by animateColorAsState(palette.primary, spec, label = "primary")
     val secondary by animateColorAsState(palette.secondary, spec, label = "secondary")
@@ -82,4 +87,75 @@ fun ThighHighTheme(palette: CoverPalette = CoverPalette.Default, content: @Compo
         onSurfaceVariant = Color(0xFF9A9A9A),
     )
     MaterialTheme(colorScheme = colors, content = content)
+}
+
+/**
+ * The painterly style: light paper, ink text, and the cover's colors brought
+ * to soft pastels (containers) or inked hues (text and accents), in Nunito,
+ * with trembling hand-painted edges on every Material shape.
+ */
+@Composable
+private fun PainterlyTheme(palette: CoverPalette, content: @Composable () -> Unit) {
+    val spec = tween<Color>(600)
+    val primary by animateColorAsState(palette.primary.inked(0.42f), spec, label = "primary")
+    val secondary by animateColorAsState(palette.secondary.inked(0.38f), spec, label = "secondary")
+    val tertiary by animateColorAsState(palette.tertiary.inked(0.36f), spec, label = "tertiary")
+    val wash by animateColorAsState(palette.primary.pastel(0.80f), spec, label = "wash")
+    val washTertiary by animateColorAsState(palette.tertiary.pastel(0.82f), spec, label = "washTertiary")
+    val ink = Painterly.Ink
+    val colors = androidx.compose.material3.lightColorScheme(
+        primary = primary,
+        onPrimary = Color.White,
+        secondary = secondary,
+        onSecondary = Color.White,
+        tertiary = tertiary,
+        onTertiary = Color.White,
+        primaryContainer = wash,
+        onPrimaryContainer = ink,
+        secondaryContainer = wash.copy(alpha = 0.7f),
+        onSecondaryContainer = ink,
+        tertiaryContainer = washTertiary,
+        onTertiaryContainer = ink,
+        inversePrimary = wash,
+        surfaceTint = Color.Transparent,
+        error = Color(0xFFC0443D),
+        background = Painterly.Paper,
+        surface = Painterly.Paper,
+        surfaceContainerLowest = Color(0xFFF7F5F1),
+        surfaceContainerLow = Color(0xFFEAE8E4),
+        surfaceContainer = Painterly.Card,
+        surfaceContainerHigh = Painterly.CardHigh,
+        surfaceContainerHighest = Color(0xFFDAD7D2),
+        surfaceVariant = Color(0xFFDCD9D4),
+        outline = Color(0xFF8A939C),
+        outlineVariant = Color(0xFFCBC7C1),
+        onBackground = ink,
+        onSurface = ink,
+        onSurfaceVariant = Painterly.InkSoft,
+        inverseSurface = ink,
+        inverseOnSurface = Painterly.Paper,
+        scrim = Color(0xFF3E4A57),
+    )
+    val base = androidx.compose.material3.Typography()
+    fun androidx.compose.ui.text.TextStyle.n(weight: androidx.compose.ui.text.font.FontWeight? = null) =
+        copy(fontFamily = Nunito, fontWeight = weight ?: fontWeight)
+    val bold = androidx.compose.ui.text.font.FontWeight.Bold
+    val black = androidx.compose.ui.text.font.FontWeight.ExtraBold
+    val typography = androidx.compose.material3.Typography(
+        displayLarge = base.displayLarge.n(black), displayMedium = base.displayMedium.n(black), displaySmall = base.displaySmall.n(black),
+        headlineLarge = base.headlineLarge.n(black), headlineMedium = base.headlineMedium.n(black), headlineSmall = base.headlineSmall.n(black),
+        titleLarge = base.titleLarge.n(black), titleMedium = base.titleMedium.n(bold), titleSmall = base.titleSmall.n(bold),
+        bodyLarge = base.bodyLarge.n(androidx.compose.ui.text.font.FontWeight.SemiBold), bodyMedium = base.bodyMedium.n(androidx.compose.ui.text.font.FontWeight.SemiBold),
+        bodySmall = base.bodySmall.n(androidx.compose.ui.text.font.FontWeight.SemiBold),
+        labelLarge = base.labelLarge.n(bold), labelMedium = base.labelMedium.n(bold), labelSmall = base.labelSmall.n(bold),
+    )
+    val s = Painterly.strength
+    val shapes = androidx.compose.material3.Shapes(
+        extraSmall = WobblyShape(6.dp, s, 1),
+        small = WobblyShape(10.dp, s, 2),
+        medium = WobblyShape(14.dp, s, 3),
+        large = WobblyShape(18.dp, s, 4),
+        extraLarge = WobblyShape(26.dp, s, 5),
+    )
+    MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
 }

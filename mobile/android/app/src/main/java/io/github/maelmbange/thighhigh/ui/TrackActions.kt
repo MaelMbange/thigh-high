@@ -295,7 +295,7 @@ fun PlaylistIcon(size: Int = 48) {
     Box(
         Modifier
             .size(size.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(appShape(10.dp))
             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
         contentAlignment = Alignment.Center,
     ) {
