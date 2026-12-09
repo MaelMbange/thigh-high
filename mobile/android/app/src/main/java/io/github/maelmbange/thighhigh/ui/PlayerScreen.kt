@@ -557,7 +557,7 @@ fun PlayerScreen(
         // see what comes next.
         UpNextBanner(
             Modifier.graphicsLayer { alpha = 1f - queueShown },
-            next = upNext.firstOrNull()?.title,
+            next = upNextTitle(upNext, history, playback.repeat),
             onClick = { settleQueue(-OPEN_VELOCITY) },
         )
         }
@@ -1186,3 +1186,10 @@ class JamControls(
     /** The host's pairing code, null when the jam is open. */
     val code: String? = null,
 )
+
+/**
+ * The title shown in the "À suivre" bubble. On the last track of a looping
+ * queue the next one is the first of the queue (the oldest one heard).
+ */
+internal fun upNextTitle(upNext: List<QueueEntry>, history: List<QueueEntry>, repeat: Repeat): String? =
+    upNext.firstOrNull()?.title ?: history.firstOrNull()?.title?.takeIf { repeat == Repeat.All }
