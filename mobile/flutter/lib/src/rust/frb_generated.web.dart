@@ -10,6 +10,7 @@ import 'api/cover.dart';
 import 'api/genre.dart';
 import 'api/library.dart';
 import 'api/player.dart';
+import 'api/text.dart';
 
 import 'dart:async';
 import 'dart:convert';

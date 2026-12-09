@@ -13,6 +13,11 @@ dependencies:
   flutter_rust_bridge: 2.13.0
   thigh_high_flutter:
     path: rust_builder
+  path_provider: ^2.1.6
+  cupertino_ui: ^1.1.8
+  provider: ^6.1.5+1
+  file_picker: ^13.6.0
+  audio_service: ^0.18.19
 
 dev_dependencies:
   flutter_test:

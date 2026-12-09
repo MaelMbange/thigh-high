@@ -15,6 +15,7 @@ thigh-high-core = { path = "../core" }
 thigh-high-cast = { path = "../cast" }
 flutter_rust_bridge = "=2.13.0"
 anyhow = "1"
+unicode-normalization = "0.1"
 eyre.workspace = true
 lofty.workspace = true
 cpal = "0.18.2"

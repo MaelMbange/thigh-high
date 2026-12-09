@@ -73,6 +73,12 @@ impl AudioEngine {
         }
     }
 
+    /// Rate of the samples [`AudioEngine::waveform`] returns.
+    #[frb(sync)]
+    pub fn sample_rate(&self) -> u32 {
+        self.0.sample_rate()
+    }
+
     /// The last `count` mono samples played, -1.0 to 1.0 (oscilloscope).
     #[frb(sync)]
     pub fn waveform(&self, count: u32) -> Vec<f32> {

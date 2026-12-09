@@ -160,6 +160,11 @@ impl Engine {
         }
     }
 
+    /// The output device's rate, which the waveform is sampled at.
+    pub fn sample_rate(&self) -> u32 {
+        self.shared.device_rate
+    }
+
     /// The last `count` mono samples played, for the oscilloscope.
     pub fn waveform(&self, count: usize) -> Vec<f32> {
         self.shared.tap.waveform(count)

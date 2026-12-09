@@ -24,6 +24,9 @@ abstract class AudioEngine implements RustOpaqueInterface {
 
   void play();
 
+  /// Rate of the samples [`AudioEngine::waveform`] returns.
+  int sampleRate();
+
   void seek({required int positionMs});
 
   void setVolume({required double volume});
