@@ -103,7 +103,10 @@ pub enum HostEvent {
         from: Device,
         playlist: Option<String>,
         report: Report,
+        /// Why it stopped early (French text), if it did.
         error: Option<String>,
+        /// [`Error::kind`] of `error`, to show the app's own text.
+        error_kind: Option<&'static str>,
     },
     Relay(RelayAsk),
     /// The relay is accepted: download `url`, report with
@@ -116,6 +119,9 @@ pub enum HostEvent {
     RelayFinished {
         id: u64,
         error: Option<String>,
+        /// [`Error::kind`] of `error`: `failed` (the downloader's message),
+        /// `io` (the device left), `cancelled`, …
+        error_kind: Option<&'static str>,
     },
 }
 
@@ -134,7 +140,7 @@ struct Shared {
     name: String,
     os: Os,
     library: PathBuf,
-    relay: bool,
+    relay: AtomicBool,
     tls: Arc<ServerConfig>,
     devices: Devices,
     enabled: AtomicBool,
@@ -195,7 +201,7 @@ impl Host {
             name: config.name,
             os: config.os,
             library: config.library,
-            relay: config.relay,
+            relay: AtomicBool::new(config.relay),
             tls,
             devices: Devices::new(&config.dir),
             enabled: AtomicBool::new(true),
@@ -247,6 +253,12 @@ impl Host {
     /// "Recevoir des morceaux": when off, every device is turned away.
     pub fn set_enabled(&self, on: bool) {
         self.shared.enabled.store(on, Ordering::Relaxed);
+    }
+
+    /// Whether this device downloads links for others (announce `relay`
+    /// accordingly), e.g. once yt-dlp is found.
+    pub fn set_relay(&self, on: bool) {
+        self.shared.relay.store(on, Ordering::Relaxed);
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -408,7 +420,9 @@ fn serve(shared: &Shared, stream: TcpStream) -> io::Result<()> {
     if protocol != SHARE_PROTOCOL {
         return reject(&mut tls, Reject::Protocol);
     }
-    if !shared.enabled.load(Ordering::Relaxed) || (intent == Intent::Relay && !shared.relay) {
+    if !shared.enabled.load(Ordering::Relaxed)
+        || (intent == Intent::Relay && !shared.relay.load(Ordering::Relaxed))
+    {
         return reject(&mut tls, Reject::Disabled);
     }
 
@@ -635,11 +649,13 @@ fn receive(
             .sum(),
         have: have.iter().map(Option::is_some).collect(),
         items: items.clone(),
-        needs_answer: !device.auto_accept,
+        // Nothing to receive: no reason to ask.
+        needs_answer: !device.auto_accept && want.iter().any(|w| *w),
     };
+    let ask = offer.needs_answer;
     let answer = expect_answer(shared, id);
     shared.emit(HostEvent::Offer(offer));
-    let decision = if device.auto_accept {
+    let decision = if !ask {
         Decision::Accepted
     } else {
         let sock = tls.sock.try_clone()?;
@@ -681,14 +697,18 @@ fn receive(
         },
         &|| shared.cancelled(id),
     );
-    let (report, error) = match result {
-        Ok(report) => (report, None),
+    let (report, error, error_kind) = match result {
+        Ok(report) => {
+            let kind = report.cancelled.then(|| Error::Cancelled.kind());
+            (report, kind.map(|_| Error::Cancelled.to_string()), kind)
+        }
         Err(err) => (
             Report {
                 paths: have,
                 ..Report::default()
             },
             Some(err.to_string()),
+            Some(err.kind()),
         ),
     };
     shared.emit(HostEvent::Finished {
@@ -697,6 +717,7 @@ fn receive(
         playlist,
         report,
         error,
+        error_kind,
     });
     Ok(())
 }
@@ -741,7 +762,14 @@ fn relay(shared: &Shared, tls: &mut Tls, id: u64, device: Device, url: String) -
         id,
         url: url.clone(),
     });
-    let finish = |error: Option<String>| shared.emit(HostEvent::RelayFinished { id, error });
+    let finish = |error: Option<(&'static str, String)>| {
+        let (error_kind, error) = error.unzip();
+        shared.emit(HostEvent::RelayFinished {
+            id,
+            error,
+            error_kind,
+        })
+    };
     let deadline = Instant::now() + RELAY_LIMIT;
     let mut percent = 0u8;
     let track = loop {
@@ -755,7 +783,7 @@ fn relay(shared: &Shared, tls: &mut Tls, id: u64, device: Device, url: String) -
                         message: message.clone(),
                     }),
                 );
-                finish(Some(message));
+                finish(Some(("failed", message)));
                 return Ok(());
             }
             Err(RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
@@ -767,7 +795,7 @@ fn relay(shared: &Shared, tls: &mut Tls, id: u64, device: Device, url: String) -
                         message: message.clone(),
                     }),
                 );
-                finish(Some(message));
+                finish(Some(("failed", message)));
                 return Ok(());
             }
         }
@@ -777,7 +805,7 @@ fn relay(shared: &Shared, tls: &mut Tls, id: u64, device: Device, url: String) -
         )
         .is_err()
         {
-            finish(Some("l'appareil s'est déconnecté".into()));
+            finish(Some(("io", "l'appareil s'est déconnecté".into())));
             return Ok(());
         }
     };
@@ -806,12 +834,14 @@ fn relay(shared: &Shared, tls: &mut Tls, id: u64, device: Device, url: String) -
         )
     })();
     finish(match sent {
-        Ok(report) if report.cancelled => Some(Error::Cancelled.to_string()),
+        Ok(report) if report.cancelled => {
+            Some((Error::Cancelled.kind(), Error::Cancelled.to_string()))
+        }
         Ok(report) if report.sent == 0 && report.already == 0 => {
-            Some("le fichier n'a pas pu être enregistré".into())
+            Some(("io", "le fichier n'a pas pu être enregistré".into()))
         }
         Ok(_) => None,
-        Err(err) => Some(err.to_string()),
+        Err(err) => Some((err.kind(), err.to_string())),
     });
     Ok(())
 }

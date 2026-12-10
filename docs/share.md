@@ -133,7 +133,7 @@ The host decides each item:
 title+artist+duration ±2 s) — not sent again; `Want` otherwise.
 
 Consent: the host shows the prompt (or accepts at once for an auto-accept
-device). It waits **60 s**, then answers `Timeout`. One prompt at a time:
+device, or when every item is `Have`: nothing to receive, nothing to ask). It waits **60 s**, then answers `Timeout`. One prompt at a time:
 a second offer meanwhile gets `Rejected(Busy)`.
 
 Files are written to `<library>/.incoming/<name>.part`, checked against the
@@ -176,16 +176,16 @@ then announce `port()` / `short_id()`. The app polls `poll_event()` /
 | `PromptClosed{id}` | drop the prompt: timeout, or the sender cancelled/left |
 | `Progress{id, progress}` | transfer screen (n/N, bytes) |
 | `Received{id, index, path}` | add the file to the library index |
-| `Finished{id, from, playlist, report, error}` | result; add `report.paths` to `playlist` if any |
+| `Finished{id, from, playlist, report, error, error_kind}` | result; add `report.paths` to `playlist` if any; show the text for `error_kind` (table below) |
 | `Relay(ask)` with `needs_answer` | prompt "<Nom> te demande de télécharger <url>" → `answer` |
 | `RelayDownload{id, url}` | run the downloader, `relay_progress(id, %)`, then `relay_done(id, Ok(Track)/Err(msg))` |
-| `RelayFinished{id, error}` | result |
+| `RelayFinished{id, error, error_kind}` | result (`failed` carries the downloader's message in `error`) |
 | `Paired(device)` / `PairingClosed` | pairing mode UI |
 
 Other calls: `open_pairing() -> code`, `pairing() -> (code, time left)`
 (the code changes after 3 wrong ones), `close_pairing()`, `devices()`,
 `set_auto_accept(id, on)`, `forget(id)`, `set_enabled(on)`,
-`set_known(Vec<KnownTrack>)` (library index, to spot duplicates by tags),
+`set_relay(on)` (e.g. once yt-dlp is found), `set_known(Vec<KnownTrack>)` (library index, to spot duplicates by tags),
 `cancel(id)`, `stop()`.
 
 Sender: `share::connect_any(dir, addrs, name, os, Intent::Send|Relay)` →
@@ -215,7 +215,9 @@ Every app gets the same five pieces; each follows its own current look
 1. **Envoyer vers…** — device picker sheet, opened from a track's menu,
    a multi-selection, or a playlist's menu ("Envoyer la playlist").
    Plus the **selection mode** itself (see Entry points). Lists
-   paired visible devices (name, os icon, "Accepte automatiquement" badge),
+   paired visible devices (name, os icon; **no** "accepte automatiquement"
+   badge here: the sender only knows its own setting for that device, not
+   whether the other one will ask — arbitrated 2026-12-10),
    then "Associer un nouvel appareil" (devices in pairing mode).
 2. **Code d'association** — on the sender: 6-digit entry (same as the
    broadcast's); on the receiver: the big code + countdown (pairing mode).
@@ -255,6 +257,11 @@ send them together, wherever they come from):
   track shown (filtered list), `M` clears the marks. The cast menu (`c`)
   gets "Devices" (`a`); prompts are modal dialogs with `y`/`n`. A received
   playlist name is ignored there.
+
+Relay prompt on the host: "Demande de téléchargement" / "%s te demande de
+télécharger :" + URL / "Le morceau lui est renvoyé une fois téléchargé."
+(terminal: "Download request" / "%s asks you to download" / "The track is
+sent back once downloaded.").
 
 Texts: `share-strings.md` (from the mockups, validated here) is the list
 every app uses, French and English. The sender's error messages name the

@@ -193,7 +193,10 @@ fn pairs_once_then_sends_with_consent() {
         .unwrap();
     assert_eq!((report.sent, report.already), (0, 3));
     let events = events.join().unwrap();
-    assert!(matches!(events.first(), Some(HostEvent::Offer(o)) if o.have == vec![true; 3]));
+    assert!(matches!(
+        events.first(),
+        Some(HostEvent::Offer(o)) if o.have == vec![true; 3] && !o.needs_answer
+    ));
 }
 
 #[test]
@@ -321,4 +324,9 @@ fn relay_needs_a_relaying_host() {
     let s = setup("norelay", false);
     pair(&s);
     assert!(matches!(connect(&s, Intent::Relay), Err(Error::Disabled)));
+    s.host.set_relay(true);
+    assert!(matches!(
+        connect(&s, Intent::Relay),
+        Ok(Connected::Ready(_))
+    ));
 }
