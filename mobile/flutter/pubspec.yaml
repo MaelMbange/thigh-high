@@ -1,0 +1,28 @@
+name: thigh_high
+description: "thigh-high music app in Flutter (iOS first), sharing the Rust core."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  flutter_rust_bridge: 2.13.0
+  thigh_high_flutter:
+    path: rust_builder
+  path_provider: ^2.1.6
+  cupertino_ui: ^1.1.8
+  provider: ^6.1.5+1
+  file_picker: ^13.6.0
+  audio_service: ^0.18.19
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
