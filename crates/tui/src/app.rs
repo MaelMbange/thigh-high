@@ -15,7 +15,7 @@ use crate::filter::{self, Field, Filter};
 use crate::genre::{self, Job};
 use crate::library::{self, Track};
 use crate::player::Player;
-use crate::share::{self, Incoming, Outgoing, Share, ShareEvent, View};
+use crate::share::{self, Incoming, Outgoing, Receiving, Sending, Share, ShareEvent, View};
 use crate::tools::{self, Tools};
 use crate::visualizer::{Mode, Spectrum};
 
@@ -35,6 +35,8 @@ pub enum Focus {
 
 /// Keys pressed this soon after a consent prompt appears are ignored.
 const PROMPT_GRACE: std::time::Duration = std::time::Duration::from_millis(600);
+/// How long a toast stays on screen.
+const TOAST_TIME: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The choices of the local network menu (`c`).
 pub const MENU_BROADCAST: u8 = 0;
@@ -147,6 +149,12 @@ pub struct App {
     pub share_view: Option<View>,
     /// What another device asks or sends, shown over everything.
     pub incoming: Option<Incoming>,
+    /// Tracks being sent, in the background once the dialog is hidden.
+    pub sending: Option<Sending>,
+    /// Tracks being received, in the background.
+    pub receiving: Option<Receiving>,
+    /// A short message that goes away by itself: (text, since, is an error).
+    pub toast: Option<(String, Instant, bool)>,
     /// Tracks marked with `m`, sent together with `e`.
     pub marked: HashSet<PathBuf>,
     pub repeat: Repeat,
@@ -209,6 +217,9 @@ impl App {
             share: Share::new(),
             share_view: None,
             incoming: None,
+            sending: None,
+            receiving: None,
+            toast: None,
             marked: HashSet::new(),
             repeat: Repeat::default(),
             list_state,
@@ -381,6 +392,7 @@ impl App {
                 self.marked.clear();
                 self.status = "Marks cleared".into();
             }
+            KeyCode::Char('X') => self.cancel_transfers(),
             KeyCode::Char('e') => self.send_marked(),
             KeyCode::Char('E') => self.send_shown(),
             KeyCode::Char('v') => {
@@ -1286,6 +1298,13 @@ impl App {
     }
 
     fn open_send_to(&mut self, out: Outgoing) {
+        if let Some(sending) = &self.sending {
+            // One sending at a time: show the one going on.
+            self.status = format!("Still sending to {}", sending.name);
+            self.share_view = Some(View::Sending);
+            self.focus = Focus::Share;
+            return;
+        }
         if out.tracks.len() > thigh_high_cast::share::MAX_ITEMS {
             self.status = "Too many tracks (500 at most) or file too big.".into();
             return;
@@ -1379,11 +1398,16 @@ impl App {
                 }
                 _ => {}
             },
-            View::Sending(sending) => {
-                if matches!(key.code, KeyCode::Esc | KeyCode::Char('q')) {
-                    sending.cancel();
+            View::Sending => match key.code {
+                // The sending goes on in the background (transfers panel).
+                KeyCode::Esc | KeyCode::Char('q') => self.close_share_view(),
+                KeyCode::Char('x') => {
+                    if let Some(sending) = &mut self.sending {
+                        sending.cancel();
+                    }
                 }
-            }
+                _ => {}
+            },
             View::Devices(devices) => {
                 let list = self.share.devices();
                 let selected = devices.state.selected().and_then(|i| list.get(i)).cloned();
@@ -1484,9 +1508,9 @@ impl App {
                 };
                 host.answer(*id, answer, answer && *always);
                 if answer {
-                    // An accepted offer goes on as a transfer (Receiving).
+                    // An accepted offer goes on in the background.
                     if let Some(Incoming::Prompt { offer, .. }) = self.incoming.take() {
-                        self.incoming = Some(Incoming::Receiving {
+                        self.receiving = Some(Receiving {
                             offer,
                             progress: None,
                         });
@@ -1496,16 +1520,6 @@ impl App {
                     self.status = "Declined".into();
                 }
             }
-            Some(Incoming::Receiving { offer, .. }) => {
-                if key.code == KeyCode::Esc {
-                    host.cancel(offer.id);
-                }
-            }
-            Some(Incoming::Received { .. }) => {
-                if matches!(key.code, KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q')) {
-                    self.incoming = None;
-                }
-            }
             None => {}
         }
     }
@@ -1513,6 +1527,13 @@ impl App {
     /// Every frame: the receiving side's events, the devices seen, the end
     /// of pairing mode.
     fn update_share(&mut self) {
+        if self
+            .toast
+            .as_ref()
+            .is_some_and(|(_, since, _)| since.elapsed() > TOAST_TIME)
+        {
+            self.toast = None;
+        }
         self.share.refresh();
         while let Some(event) = self.share.host.as_ref().and_then(|h| h.poll_event()) {
             self.host_event(event);
@@ -1537,19 +1558,20 @@ impl App {
             }
             HostEvent::PairingClosed => self.share.pairing_closed(),
             HostEvent::Offer(offer) => {
-                self.incoming = Some(if offer.needs_answer {
-                    Incoming::Prompt {
+                if offer.needs_answer {
+                    self.incoming = Some(Incoming::Prompt {
                         offer,
                         since: Instant::now(),
                         always: false,
                         accept: true,
-                    }
+                    });
                 } else {
-                    Incoming::Receiving {
+                    // Accepted automatically: received in the background.
+                    self.receiving = Some(Receiving {
                         offer,
                         progress: None,
-                    }
-                });
+                    });
+                }
             }
             HostEvent::Relay(ask) => {
                 self.share.relay_names.insert(ask.id, ask.from.name.clone());
@@ -1578,10 +1600,10 @@ impl App {
                 }
             }
             HostEvent::Progress { id, progress } => {
-                if let Some(Incoming::Receiving {
+                if let Some(Receiving {
                     offer,
                     progress: shown,
-                }) = &mut self.incoming
+                }) = &mut self.receiving
                     && offer.id == id
                 {
                     *shown = Some(progress);
@@ -1596,23 +1618,9 @@ impl App {
                 ..
             } => {
                 // A received playlist name is ignored here (no playlists).
-                let items = match &self.incoming {
-                    Some(Incoming::Receiving { offer, .. }) if offer.id == id => {
-                        offer.items.clone()
-                    }
-                    _ => Vec::new(),
-                };
-                let titles = items
-                    .iter()
-                    .zip(&report.paths)
-                    .enumerate()
-                    .filter(|(i, (_, path))| {
-                        path.is_some()
-                            && !matches!(&self.incoming, Some(Incoming::Receiving { offer, .. })
-                                if offer.have.get(*i).copied().unwrap_or(false))
-                    })
-                    .map(|(_, (item, _))| (item.title.clone(), item.artist.clone()))
-                    .collect();
+                if self.receiving.as_ref().is_some_and(|r| r.offer.id == id) {
+                    self.receiving = None;
+                }
                 let received: Vec<PathBuf> = report.paths.iter().flatten().cloned().collect();
                 if report.sent > 0 {
                     self.refresh_library();
@@ -1620,22 +1628,20 @@ impl App {
                         self.analyze_genre(path);
                     }
                 }
-                let error = error_kind.map(|kind| share::received_error(&from.name, kind));
-                self.status = format!(
-                    "{} received from {}, {} already here",
-                    report.sent, from.name, report.already
-                );
-                if report.sent == 0 && error.is_none() {
-                    // Nothing new (every track was already here): no dialog.
-                    self.incoming = None;
-                    return;
+                // A short note that goes away by itself: nothing to close.
+                match error_kind.map(|kind| share::received_error(&from.name, kind)) {
+                    Some(error) => self.show_toast(error, true),
+                    None if report.sent == 0 => {}
+                    None => self.show_toast(
+                        format!(
+                            "{} received from {}, {} already here",
+                            tracks(report.sent),
+                            from.name,
+                            report.already
+                        ),
+                        false,
+                    ),
                 }
-                self.incoming = Some(Incoming::Received {
-                    from: from.name,
-                    report,
-                    titles,
-                    error,
-                });
             }
             HostEvent::RelayDownload { id, url } => {
                 let name = self.share.relay_names.get(&id).cloned().unwrap_or_default();
@@ -1705,7 +1711,9 @@ impl App {
                     return;
                 }
                 self.share_view = Some(match *result {
-                    Ok(Connected::Ready(link)) => share::send(link, out, attempt, self.tx.clone()),
+                    Ok(Connected::Ready(link)) => {
+                        return self.start_sending(link, out, attempt);
+                    }
                     Ok(Connected::NeedsCode(pending)) => {
                         share::ask_code(name, found, out, pending, error, attempt)
                     }
@@ -1737,7 +1745,7 @@ impl App {
                     return;
                 }
                 self.share_view = Some(match *result {
-                    Ok(link) => share::send(link, out, attempt, self.tx.clone()),
+                    Ok(link) => return self.start_sending(link, out, attempt),
                     // The connection is spent: connect again to ask again.
                     Err(err @ (Error::WrongCode | Error::CodeChanged)) => share::connect(
                         &found,
@@ -1752,28 +1760,29 @@ impl App {
                 });
             }
             ShareEvent::Progress(attempt, progress) => {
-                if let Some(View::Sending(sending)) = &mut self.share_view
+                if let Some(sending) = &mut self.sending
                     && sending.attempt == attempt
                 {
                     sending.progress = Some(progress);
                 }
             }
             ShareEvent::Sent(attempt, result) => {
-                let Some(View::Sending(sending)) = &self.share_view else {
-                    return;
-                };
-                if sending.attempt != attempt {
+                if self.sending.as_ref().map(|s| s.attempt) != Some(attempt) {
                     return;
                 }
-                let Some(View::Sending(sending)) = self.share_view.take() else {
+                let Some(sending) = self.sending.take() else {
                     return;
                 };
+                let shown = matches!(self.share_view, Some(View::Sending));
+                if shown {
+                    self.share_view = None;
+                }
                 match result {
                     Ok(report) => {
                         if sending.out.marked {
                             self.marked.clear();
                         }
-                        self.status = match report.already {
+                        let text = match report.already {
                             0 => format!("Sent {} to {}", tracks(report.sent), sending.name),
                             n => format!(
                                 "Sent {} to {} · {n} already on {}: not sent again",
@@ -1782,23 +1791,55 @@ impl App {
                                 sending.name
                             ),
                         };
-                        if report.failed > 0 {
-                            self.status += &format!(" · {} failed", report.failed);
+                        let text = match report.failed {
+                            0 => text,
+                            n => format!("{text} · {n} failed"),
+                        };
+                        self.show_toast(text, report.failed > 0);
+                        if shown {
+                            self.close_share_view();
                         }
-                        self.close_share_view();
                     }
                     Err(_) if sending.cancelled => {
-                        self.status = "Sending cancelled.".into();
-                        self.close_share_view();
+                        self.show_toast("Sending cancelled.".into(), false);
+                        if shown {
+                            self.close_share_view();
+                        }
                     }
                     Err(err) => {
                         let text = share::error_text(&sending.name, &err);
-                        self.share_view =
-                            Some(View::SendTo(share::SendTo::new(sending.out, Some(text))));
+                        if shown {
+                            // Back to the list, to try again or another device.
+                            self.share_view =
+                                Some(View::SendTo(share::SendTo::new(sending.out, Some(text))));
+                        } else {
+                            self.show_toast(text, true);
+                        }
                     }
                 }
             }
         }
+    }
+
+    fn start_sending(&mut self, link: thigh_high_cast::share::Link, out: Outgoing, attempt: u64) {
+        self.sending = Some(share::send(link, out, attempt, self.tx.clone()));
+        self.share_view = Some(View::Sending);
+        self.focus = Focus::Share;
+    }
+
+    /// `X`: stops the tracks being sent or received.
+    fn cancel_transfers(&mut self) {
+        if let Some(sending) = &mut self.sending {
+            sending.cancel();
+        }
+        if let (Some(receiving), Some(host)) = (&self.receiving, &self.share.host) {
+            host.cancel(receiving.offer.id);
+        }
+    }
+
+    pub fn show_toast(&mut self, text: String, error: bool) {
+        self.status = text.clone();
+        self.toast = Some((text, Instant::now(), error));
     }
 
     pub fn current_track(&self) -> Option<&Track> {

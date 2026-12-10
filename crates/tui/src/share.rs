@@ -360,7 +360,9 @@ pub enum View {
         error: Option<String>,
     },
     Code(CodeEntry),
-    Sending(Sending),
+    /// The transfer in [`crate::app::App::sending`]; Esc hides it, the
+    /// sending goes on.
+    Sending,
     Devices(DevicesView),
     /// Pairing mode: the code is read from the host each frame.
     Pairing,
@@ -438,17 +440,13 @@ pub enum Incoming {
         always: bool,
         accept: bool,
     },
-    Receiving {
-        offer: Offer,
-        progress: Option<Progress>,
-    },
-    Received {
-        from: String,
-        report: Report,
-        /// Titles and artists of the tracks received.
-        titles: Vec<(String, String)>,
-        error: Option<String>,
-    },
+}
+
+/// Tracks being received, shown in the transfers panel: nothing blocks
+/// the app meanwhile.
+pub struct Receiving {
+    pub offer: Offer,
+    pub progress: Option<Progress>,
 }
 
 /// Messages from the sending threads to the app.
@@ -523,7 +521,7 @@ pub fn submit_code(entry: &mut CodeEntry, tx: Sender<AppEvent>) {
 }
 
 /// Offers the tracks on `link` and sends what the other side wants.
-pub fn send(link: Link, out: Outgoing, attempt: u64, tx: Sender<AppEvent>) -> View {
+pub fn send(link: Link, out: Outgoing, attempt: u64, tx: Sender<AppEvent>) -> Sending {
     let name = link.peer().name.clone();
     let closer = link.closer().ok();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -544,7 +542,7 @@ pub fn send(link: Link, out: Outgoing, attempt: u64, tx: Sender<AppEvent>) -> Vi
         });
         let _ = tx.send(AppEvent::Share(ShareEvent::Sent(attempt, result)));
     });
-    View::Sending(Sending {
+    Sending {
         name,
         out,
         attempt,
@@ -552,7 +550,7 @@ pub fn send(link: Link, out: Outgoing, attempt: u64, tx: Sender<AppEvent>) -> Vi
         cancelled: false,
         cancel,
         closer,
-    })
+    }
 }
 
 /// A library track as the share core sends it.
