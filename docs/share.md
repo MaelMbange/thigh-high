@@ -76,6 +76,8 @@ paired, `pair=1` or not), each with "Associer".
 ## When a device is reachable ("Recevoir")
 
 Setting **Recevoir des morceaux**: `Désactivé` / `Mes appareils` (default).
+While `Désactivé`, the device is **not announced** at all (nobody sees
+it); a sender that still reaches it gets `Rejected(Disabled)`.
 
 - Android: the receiver runs while the app process is alive (app open, or
   music playing in the background).
