@@ -236,13 +236,14 @@ box in Ajouter lets you pick a relay device (`relay=1`) and shows
 Entry points v1 (Mael, 2026-12-10: every app can select any tracks and
 send them together, wherever they come from):
 
-- **Multi-selection** on every app, in "Tout" and inside a playlist.
-  Android: "Sélectionner" in a track's menu enters selection mode
-  (checkboxes, top bar "N sélectionnés", "Tout sélectionner", ✕ to leave,
-  "Envoyer vers…" button). iOS: a "Sélectionner" button in the navigation
-  bar of Tout and of a playlist, checked circles, bottom bar "Envoyer
-  vers…". Also available with an active filter; no long-press. A
-  selection is sent without a playlist name.
+- **Multi-selection** on every app, in "Tout" and inside a playlist
+  (also with an active filter). Android and iOS (Mael, 2026-12-10): a
+  **long-press on a track** starts selection mode, no "Sélectionner"
+  button or menu entry; then tap to add or remove tracks. Android: top bar
+  ✕, "N sélectionnés", "Tout sélectionner", bottom button "Envoyer vers…
+  (N)". iOS: "Tout" and "OK" in the navigation bar, checked circles,
+  bottom bar "Envoyer vers… (N)". A selection is sent without a playlist
+  name.
 - Track menu: "Envoyer vers…" (that track alone).
 - Playlist menu: "Envoyer la playlist" on Android **and iOS**; only this
   one sends the playlist name.
