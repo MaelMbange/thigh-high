@@ -70,6 +70,8 @@ A device lists, in its device picker: paired devices that are visible
 ## When a device is reachable ("Recevoir")
 
 Setting **Recevoir des morceaux**: `Désactivé` / `Mes appareils` (default).
+While `Désactivé`, the device is **not announced** at all (nobody sees
+it); a sender that still reaches it gets `Rejected(Disabled)`.
 
 - Android: the receiver runs while the app process is alive (app open, or
   music playing in the background).
