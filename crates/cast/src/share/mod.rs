@@ -22,9 +22,10 @@ pub mod discovery;
 
 use std::fmt;
 use std::io;
+use std::path::Path;
 use std::time::Duration;
 
-pub use client::{Connected, Link, Pending, connect, connect_any};
+pub use client::{Closer, Connected, Link, Pending, connect, connect_any};
 pub use devices::Device;
 pub use files::{KnownTrack, Progress, Report, Track, clean_name};
 pub use host::{Host, HostConfig, HostEvent, Offer, RelayAsk};
@@ -57,6 +58,22 @@ pub const MAX_ITEMS: usize = 500;
 pub const MAX_FILE: u64 = 1024 * 1024 * 1024;
 /// Largest cover sent with an offer.
 pub const MAX_COVER: usize = 64 * 1024;
+
+/// The paired devices kept in `dir`, without starting a [`Host`] (same
+/// list as [`Host::devices`]).
+pub fn devices(dir: &Path) -> Vec<Device> {
+    devices::Devices::new(dir).list()
+}
+
+/// [`Host::set_auto_accept`] without a host. False if no such device.
+pub fn set_auto_accept(dir: &Path, id: &str, on: bool) -> io::Result<bool> {
+    devices::Devices::new(dir).set_auto_accept(id, on)
+}
+
+/// [`Host::forget`] without a host.
+pub fn forget(dir: &Path, id: &str) -> io::Result<()> {
+    devices::Devices::new(dir).forget(id)
+}
 
 #[derive(Debug)]
 pub enum Error {
