@@ -8,6 +8,7 @@ import '../app/settings.dart';
 import 'app_icon.dart';
 import 'dialogs.dart';
 import 'page.dart';
+import 'share.dart';
 import 'theme.dart';
 
 /// Version shown in "À propos" (pubspec's version).
@@ -263,6 +264,20 @@ class SettingsScreen extends StatelessWidget {
                       );
                       if (name != null) s.update((s) => s.networkName = name);
                     },
+                  ),
+                ],
+              ),
+              const _Section('Partage'),
+              _Card(
+                padding: EdgeInsets.zero,
+                children: [
+                  _Row(
+                    icon: Icons.devices,
+                    label: 'Appareils',
+                    value: s.receive ? 'Mes appareils' : 'Désactivé',
+                    onTap: () =>
+                        Navigator.of(context)
+                            .push(iosRoute((_) => const DevicesScreen())),
                   ),
                 ],
               ),

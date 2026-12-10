@@ -9,6 +9,7 @@ import '../src/rust/api/text.dart';
 import '../playback/controller.dart';
 import 'common.dart';
 import 'page.dart';
+import 'share.dart';
 import 'shell.dart';
 import 'theme.dart';
 import 'track_actions.dart';
@@ -25,6 +26,14 @@ class LibraryScreen extends StatefulWidget {
 class _LibraryScreenState extends State<LibraryScreen> {
   String _query = '';
   Filter? _filter;
+
+  /// Checked tracks while selecting (long press), by id; null otherwise.
+  Set<String>? _selection;
+
+  void _toggle(String id) => setState(() {
+    final s = _selection!;
+    s.contains(id) ? s.remove(id) : s.add(id);
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -52,150 +61,186 @@ class _LibraryScreenState extends State<LibraryScreen> {
       for (final g in genres.take(3)) Filter(FilterField.genre, g.$1),
       for (final a in artists.take(3)) Filter(FilterField.artist, a.$1),
     ];
+    final selection = _selection;
     return CupertinoPageScaffold(
       backgroundColor: Shade.background,
-      child: IosPage(
-        title: 'Tout',
-        previousTitle: 'Accueil',
-        onRefresh: app.refresh,
-        subtitle: Text(
-          filter == null
-              ? trackCount(all.length)
-              : '${tracks.length} sur ${trackCount(all.length)}',
-        ),
-        actions: [
-          Stack(
-            children: [
-              BarButton(
-                icon: Icons.filter_list,
-                label: 'Filtrer',
-                onPressed: () async {
-                  final picked = await showFilterSheet(context, _filter);
-                  if (picked != null) {
-                    setState(
-                      () =>
-                          _filter = picked.field == null ? null : picked.filter,
-                    );
-                  }
-                },
-              ),
-              if (filter != null)
-                Positioned(
-                  right: 10,
-                  top: 10,
-                  child: Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
+      child: Stack(
+        children: [
+          IosPage(
+            title: selectionTitle(selection?.length ?? 0, 'Tout'),
+            previousTitle: 'Accueil',
+            onRefresh: selection == null ? app.refresh : null,
+            subtitle: Text(
+              filter == null
+                  ? trackCount(all.length)
+                  : '${tracks.length} sur ${trackCount(all.length)}',
+            ),
+            actions: selection != null
+                ? selectionActions(
+                    context,
+                    onAll: () => setState(
+                      () => _selection = {for (final t in tracks) t.id},
+                    ),
+                    onDone: () => setState(() => _selection = null),
+                  )
+                : [
+                    Stack(
+                      children: [
+                        BarButton(
+                          icon: Icons.filter_list,
+                          label: 'Filtrer',
+                          onPressed: () async {
+                            final picked = await showFilterSheet(
+                              context,
+                              _filter,
+                            );
+                            if (picked != null) {
+                              setState(
+                                () => _filter = picked.field == null
+                                    ? null
+                                    : picked.filter,
+                              );
+                            }
+                          },
+                        ),
+                        if (filter != null)
+                          Positioned(
+                            right: 10,
+                            top: 10,
+                            child: Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: p.primary,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    BarButton(
+                      icon: Icons.add,
+                      label: 'Ajouter de la musique',
                       color: p.primary,
-                      shape: BoxShape.circle,
+                      onPressed: () => Shell.of(context).selectTab(2),
+                    ),
+                    BarButton(
+                      icon: Icons.more_horiz,
+                      label: "Plus d'options",
+                      onPressed: () => _menu(context),
+                    ),
+                  ],
+            slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: CupertinoSearchTextField(
+                    placeholder: 'Rechercher un titre, un artiste…',
+                    onChanged: (v) => setState(() => _query = v),
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 44,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    children: [
+                      if (filter != null && !chips.any((c) => _same(c, filter)))
+                        _Chip(
+                          label: _filterLabel(filter),
+                          selected: true,
+                          onTap: () => setState(() => _filter = null),
+                          trailing: Icons.close,
+                        ),
+                      _Chip(
+                        label: 'Tous',
+                        selected: filter == null,
+                        leading: filter == null ? Icons.check : null,
+                        onTap: () => setState(() => _filter = null),
+                      ),
+                      for (final c in chips)
+                        _Chip(
+                          label: c.value,
+                          dot: c.field == FilterField.genre
+                              ? p.tertiary
+                              : p.secondary,
+                          selected: filter != null && _same(c, filter),
+                          onTap: () => setState(
+                            () => _filter = filter != null && _same(c, filter)
+                                ? null
+                                : c,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (app.genreTotal > 0 && !app.genreHidden)
+                SliverToBoxAdapter(child: _GenreBanner(app: app)),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 6, 16, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          trackCount(tracks.length),
+                          style: Txt.label.copyWith(color: p.primary),
+                        ),
+                      ),
+                      PillButton(
+                        icon: Icons.shuffle,
+                        label: 'Aléatoire',
+                        onPressed: tracks.isEmpty
+                            ? null
+                            : () =>
+                                  app.player.shufflePlay(tracks, librarySource),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (app.tracks != null && all.isEmpty)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'Aucun morceau pour l\'instant. Ajoute de la musique avec le +.',
+                      style: TextStyle(color: Shade.info, fontSize: 14),
                     ),
                   ),
                 ),
+              SliverList.builder(
+                itemCount: tracks.length,
+                itemBuilder: (context, i) => TrackRow(
+                  track: tracks[i],
+                  selected: selection?.contains(tracks[i].id),
+                  onTap: selection != null
+                      ? () => _toggle(tracks[i].id)
+                      : () => app.player.playList(
+                          tracks,
+                          tracks[i],
+                          librarySource,
+                        ),
+                  onActions: () => showTrackActions(context, tracks[i]),
+                  onLongPress: () =>
+                      setState(() => _selection = {tracks[i].id}),
+                ),
+              ),
+              if (selection != null)
+                const SliverToBoxAdapter(child: SizedBox(height: 64)),
             ],
           ),
-          BarButton(
-            icon: Icons.add,
-            label: 'Ajouter de la musique',
-            color: p.primary,
-            onPressed: () => Shell.of(context).selectTab(2),
-          ),
-          BarButton(
-            icon: Icons.more_horiz,
-            label: "Plus d'options",
-            onPressed: () => _menu(context),
-          ),
-        ],
-        slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: CupertinoSearchTextField(
-                placeholder: 'Rechercher un titre, un artiste…',
-                onChanged: (v) => setState(() => _query = v),
-              ),
+          if (selection != null)
+            SelectionBar(
+              count: selection.length,
+              onSend: () => showSendTo(context, [
+                for (final t in all)
+                  if (selection.contains(t.id)) t,
+              ]),
             ),
-          ),
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: 44,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                children: [
-                  if (filter != null && !chips.any((c) => _same(c, filter)))
-                    _Chip(
-                      label: _filterLabel(filter),
-                      selected: true,
-                      onTap: () => setState(() => _filter = null),
-                      trailing: Icons.close,
-                    ),
-                  _Chip(
-                    label: 'Tous',
-                    selected: filter == null,
-                    leading: filter == null ? Icons.check : null,
-                    onTap: () => setState(() => _filter = null),
-                  ),
-                  for (final c in chips)
-                    _Chip(
-                      label: c.value,
-                      dot: c.field == FilterField.genre
-                          ? p.tertiary
-                          : p.secondary,
-                      selected: filter != null && _same(c, filter),
-                      onTap: () => setState(
-                        () => _filter = filter != null && _same(c, filter)
-                            ? null
-                            : c,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          if (app.genreTotal > 0 && !app.genreHidden)
-            SliverToBoxAdapter(child: _GenreBanner(app: app)),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 6, 16, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      trackCount(tracks.length),
-                      style: Txt.label.copyWith(color: p.primary),
-                    ),
-                  ),
-                  PillButton(
-                    icon: Icons.shuffle,
-                    label: 'Aléatoire',
-                    onPressed: tracks.isEmpty
-                        ? null
-                        : () => app.player.shufflePlay(tracks, librarySource),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (app.tracks != null && all.isEmpty)
-            const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Aucun morceau pour l\'instant. Ajoute de la musique avec le +.',
-                  style: TextStyle(color: Shade.info, fontSize: 14),
-                ),
-              ),
-            ),
-          SliverList.builder(
-            itemCount: tracks.length,
-            itemBuilder: (context, i) => TrackRow(
-              track: tracks[i],
-              onTap: () =>
-                  app.player.playList(tracks, tracks[i], librarySource),
-              onActions: () => showTrackActions(context, tracks[i]),
-            ),
-          ),
         ],
       ),
     );

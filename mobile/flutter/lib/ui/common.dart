@@ -182,17 +182,27 @@ class TrackRow extends StatelessWidget {
     required this.track,
     required this.onTap,
     required this.onActions,
+    this.onLongPress,
+    this.selected,
   });
 
   final Track track;
   final VoidCallback onTap;
   final VoidCallback onActions;
 
+  /// Long press: starts the selection where the list has one, else the
+  /// actions.
+  final VoidCallback? onLongPress;
+
+  /// In selection mode: whether the track is checked (null: not selecting).
+  final bool? selected;
+
   @override
   Widget build(BuildContext context) {
     final p = ThighColors.of(context);
     final player = context.watch<AppState>().player;
-    final current = player.current?.id == track.id;
+    final selecting = selected != null;
+    final current = !selecting && player.current?.id == track.id;
     final row = Row(
       children: [
         SizedBox(
@@ -258,33 +268,42 @@ class TrackRow extends StatelessWidget {
             ),
           ),
         ),
-        Text(
-          formatDuration(track.duration),
-          style: TextStyle(
-            fontSize: 12,
-            color: current ? p.primary : Shade.info,
+        if (selecting) ...[
+          Icon(
+            selected! ? Icons.check_circle : Icons.radio_button_unchecked,
+            color: selected! ? p.primary : Shade.outline,
+            semanticLabel: selected! ? 'Sélectionné' : 'Non sélectionné',
           ),
-        ),
-        SizedBox(
-          width: 40,
-          height: 40,
-          child: CupertinoButton(
-            padding: EdgeInsets.zero,
-            onPressed: onActions,
-            child: Icon(
-              Icons.more_vert,
-              size: 22,
-              color: Shade.info,
-              semanticLabel: 'Actions pour ${track.title}',
+          const SizedBox(width: 12),
+        ] else ...[
+          Text(
+            formatDuration(track.duration),
+            style: TextStyle(
+              fontSize: 12,
+              color: current ? p.primary : Shade.info,
             ),
           ),
-        ),
+          SizedBox(
+            width: 40,
+            height: 40,
+            child: CupertinoButton(
+              padding: EdgeInsets.zero,
+              onPressed: onActions,
+              child: Icon(
+                Icons.more_vert,
+                size: 22,
+                color: Shade.info,
+                semanticLabel: 'Actions pour ${track.title}',
+              ),
+            ),
+          ),
+        ],
       ],
     );
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      onLongPress: onActions,
+      onLongPress: selecting ? null : (onLongPress ?? onActions),
       child: current
           ? Container(
               height: 64,
@@ -299,6 +318,9 @@ class TrackRow extends StatelessWidget {
             )
           : Container(
               height: 64,
+              color: selected == true
+                  ? p.primary.withValues(alpha: 0.10)
+                  : null,
               padding: const EdgeInsets.only(left: 16, right: 4),
               child: row,
             ),
@@ -326,7 +348,7 @@ class PillButton extends StatelessWidget {
     final p = ThighColors.of(context);
     final background = filled ? p.primary : p.primary.withValues(alpha: 0.25);
     final foreground = filled ? contentOn(p.primary) : Colors.white;
-    return GestureDetector(
+    final button = GestureDetector(
       onTap: onPressed,
       child: Container(
         height: 40,
@@ -340,18 +362,24 @@ class PillButton extends StatelessWidget {
           children: [
             Icon(icon, size: 20, color: foreground),
             const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: foreground,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: foreground,
+                ),
               ),
             ),
           ],
         ),
       ),
     );
+    // Greyed out when it can't be used.
+    return onPressed == null ? Opacity(opacity: 0.45, child: button) : button;
   }
 }
 

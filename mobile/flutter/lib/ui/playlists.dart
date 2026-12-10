@@ -11,6 +11,7 @@ import 'common.dart';
 import 'dialogs.dart';
 import 'page.dart';
 import 'pick_tracks.dart';
+import 'share.dart';
 import 'theme.dart';
 import 'track_actions.dart';
 
@@ -139,6 +140,10 @@ Future<void> _playlistMenu(BuildContext context, Playlist playlist) async {
       title: Text(playlist.name),
       actions: [
         CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(context, 'send'),
+          child: const Text('Envoyer la playlist'),
+        ),
+        CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(context, 'rename'),
           child: const Text('Renommer'),
         ),
@@ -156,6 +161,13 @@ Future<void> _playlistMenu(BuildContext context, Playlist playlist) async {
   );
   if (!context.mounted) return;
   switch (choice) {
+    case 'send':
+      final tracks = playlist.tracks(app.library);
+      if (tracks.isEmpty) {
+        toast(context, 'Cette playlist est vide.');
+      } else {
+        await showSendTo(context, tracks, playlist: playlist.name);
+      }
     case 'rename':
       final name = await askName(
         context,
@@ -189,6 +201,14 @@ class PlaylistScreen extends StatefulWidget {
 class _PlaylistScreenState extends State<PlaylistScreen> {
   String? _query;
 
+  /// Checked tracks while selecting (long press), by id; null otherwise.
+  Set<String>? _selection;
+
+  void _toggle(String id) => setState(() {
+    final s = _selection!;
+    s.contains(id) ? s.remove(id) : s.add(id);
+  });
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
@@ -209,130 +229,164 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     );
     final source = '$playlistSource${playlist.id}';
     final title = favorites ? 'Favoris' : playlist.name;
+    final selection = _selection;
     return CupertinoPageScaffold(
       backgroundColor: Shade.background,
-      child: IosPage(
-        title: title,
-        previousTitle: favorites ? 'Accueil' : 'Playlists',
-        actions: [
-          BarButton(
-            icon: Icons.search,
-            label: 'Rechercher',
-            onPressed: () =>
-                setState(() => _query = _query == null ? '' : null),
-          ),
-          if (!favorites)
-            BarButton(
-              icon: Icons.more_horiz,
-              label: "Plus d'options",
-              onPressed: () => _playlistMenu(context, playlist),
-            ),
-        ],
-        slivers: [
-          SliverToBoxAdapter(
-            child: Column(
-              children: [
-                const SizedBox(height: 8),
-                favorites
-                    ? const _FavoritesHero()
-                    : PlaylistCover(all, size: 148, radius: 28),
-                Padding(
-                  padding: const EdgeInsets.only(top: 14),
-                  child: Text(
-                    '${trackCount(all.length)} · ${total.inMinutes} min',
-                    style: Txt.small,
-                  ),
-                ),
-                if (_query != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    child: CupertinoSearchTextField(
-                      autofocus: true,
-                      placeholder: 'Rechercher dans la playlist',
-                      onChanged: (v) => setState(() => _query = v),
+      child: Stack(
+        children: [
+          IosPage(
+            title: selectionTitle(selection?.length ?? 0, title),
+            previousTitle: favorites ? 'Accueil' : 'Playlists',
+            subtitle: selection == null || selection.isEmpty
+                ? null
+                : Text('Dans « $title » · ${trackCount(all.length)}'),
+            actions: selection != null
+                ? selectionActions(
+                    context,
+                    onAll: () => setState(
+                      () => _selection = {for (final t in tracks) t.id},
                     ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _BigPill(
-                          icon: Icons.play_arrow,
-                          label: 'Lecture',
-                          filled: true,
-                          onTap: tracks.isEmpty
-                              ? null
-                              : () => app.player.playList(
-                                  tracks,
-                                  tracks.first,
-                                  source,
-                                ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _BigPill(
-                          icon: Icons.shuffle,
-                          label: 'Aléatoire',
-                          onTap: tracks.isEmpty
-                              ? null
-                              : () => app.player.shufflePlay(tracks, source),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      GestureDetector(
-                        onTap: () => pickTracks(context, playlist),
-                        child: Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: p.primary.withValues(alpha: 0.25),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.add,
-                            color: Colors.white,
-                            semanticLabel: 'Ajouter des morceaux',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (all.isNotEmpty)
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(20, 14, 20, 4),
-                    child: Row(
-                      children: [
-                        Icon(Icons.swipe_left, size: 16, color: Shade.info),
-                        SizedBox(width: 6),
-                        Text(
-                          'Glisse un morceau vers la gauche pour le retirer',
-                          style: Txt.small,
-                        ),
-                      ],
+                    onDone: () => setState(() => _selection = null),
+                  )
+                : [
+                    BarButton(
+                      icon: Icons.search,
+                      label: 'Rechercher',
+                      onPressed: () =>
+                          setState(() => _query = _query == null ? '' : null),
                     ),
-                  ),
-              ],
-            ),
-          ),
-          SliverList.builder(
-            itemCount: tracks.length,
-            itemBuilder: (context, i) {
-              final track = tracks[i];
-              return _Removable(
-                key: ValueKey(track.id),
-                onRemove: () => app.playlists.remove(playlist.id, track.id),
-                child: TrackRow(
-                  track: track,
-                  onTap: () => app.player.playList(tracks, track, source),
-                  onActions: () =>
-                      showTrackActions(context, track, playlist: playlist),
+                    if (!favorites)
+                      BarButton(
+                        icon: Icons.more_horiz,
+                        label: "Plus d'options",
+                        onPressed: () => _playlistMenu(context, playlist),
+                      ),
+                  ],
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  children: [
+                    const SizedBox(height: 8),
+                    favorites
+                        ? const _FavoritesHero()
+                        : PlaylistCover(all, size: 148, radius: 28),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: Text(
+                        '${trackCount(all.length)} · ${total.inMinutes} min',
+                        style: Txt.small,
+                      ),
+                    ),
+                    if (_query != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                        child: CupertinoSearchTextField(
+                          autofocus: true,
+                          placeholder: 'Rechercher dans la playlist',
+                          onChanged: (v) => setState(() => _query = v),
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _BigPill(
+                              icon: Icons.play_arrow,
+                              label: 'Lecture',
+                              filled: true,
+                              onTap: tracks.isEmpty
+                                  ? null
+                                  : () => app.player.playList(
+                                      tracks,
+                                      tracks.first,
+                                      source,
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _BigPill(
+                              icon: Icons.shuffle,
+                              label: 'Aléatoire',
+                              onTap: tracks.isEmpty
+                                  ? null
+                                  : () =>
+                                        app.player.shufflePlay(tracks, source),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          GestureDetector(
+                            onTap: () => pickTracks(context, playlist),
+                            child: Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: p.primary.withValues(alpha: 0.25),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.add,
+                                color: Colors.white,
+                                semanticLabel: 'Ajouter des morceaux',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (all.isNotEmpty)
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(20, 14, 20, 4),
+                        child: Row(
+                          children: [
+                            Icon(Icons.swipe_left, size: 16, color: Shade.info),
+                            SizedBox(width: 6),
+                            Text(
+                              'Glisse un morceau vers la gauche pour le retirer',
+                              style: Txt.small,
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
-              );
-            },
+              ),
+              SliverList.builder(
+                itemCount: tracks.length,
+                itemBuilder: (context, i) {
+                  final track = tracks[i];
+                  final row = TrackRow(
+                    track: track,
+                    selected: selection?.contains(track.id),
+                    onTap: selection != null
+                        ? () => _toggle(track.id)
+                        : () => app.player.playList(tracks, track, source),
+                    onActions: () =>
+                        showTrackActions(context, track, playlist: playlist),
+                    onLongPress: () => setState(() => _selection = {track.id}),
+                  );
+                  // No swipe to remove while selecting.
+                  if (selection != null) return row;
+                  return _Removable(
+                    key: ValueKey(track.id),
+                    onRemove: () => app.playlists.remove(playlist.id, track.id),
+                    child: row,
+                  );
+                },
+              ),
+              if (selection != null)
+                const SliverToBoxAdapter(child: SizedBox(height: 64)),
+            ],
           ),
+          if (selection != null)
+            SelectionBar(
+              count: selection.length,
+              onSend: () => showSendTo(context, [
+                for (final t in all)
+                  if (selection.contains(t.id)) t,
+              ]),
+            ),
         ],
       ),
     );

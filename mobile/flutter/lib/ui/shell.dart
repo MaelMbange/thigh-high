@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -9,6 +10,7 @@ import 'home.dart';
 import 'mini_player.dart';
 import 'page.dart';
 import 'playlists.dart';
+import 'share.dart';
 import 'theme.dart';
 
 /// The app's frame: three tabs, each with its own page stack (the iOS way:
@@ -43,6 +45,14 @@ class ShellState extends State<Shell> {
     }
   }
 
+  /// Shows a tab and opens a page on top of its first one.
+  void open(int index, Widget page) {
+    setState(() => _tab = index);
+    final nav = _navigators[index].currentState;
+    nav?.popUntil((r) => r.isFirst);
+    nav?.push(CupertinoPageRoute<void>(builder: (_) => page));
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasTrack = context.select<AppState, bool>(
@@ -59,44 +69,46 @@ class ShellState extends State<Shell> {
         if (nav != null && await nav.maybePop()) return;
         if (_tab != 0) setState(() => _tab = 0);
       },
-      child: Scaffold(
-        backgroundColor: Shade.background,
-        body: Stack(
-          children: [
-            BottomPad(
-              height: pad,
-              child: IndexedStack(
-                index: _tab,
-                children: [
-                  for (var i = 0; i < 3; i++)
-                    HeroControllerScope.none(
-                      child: Navigator(
-                        key: _navigators[i],
-                        onGenerateRoute: (settings) => MaterialPageRoute(
-                          settings: settings,
-                          builder: (_) => _roots[i],
+      child: IncomingWatcher(
+        child: Scaffold(
+          backgroundColor: Shade.background,
+          body: Stack(
+            children: [
+              BottomPad(
+                height: pad,
+                child: IndexedStack(
+                  index: _tab,
+                  children: [
+                    for (var i = 0; i < 3; i++)
+                      HeroControllerScope.none(
+                        child: Navigator(
+                          key: _navigators[i],
+                          onGenerateRoute: (settings) => MaterialPageRoute(
+                            settings: settings,
+                            builder: (_) => _roots[i],
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            if (hasTrack)
+              if (hasTrack)
+                Positioned(
+                  left: 8,
+                  right: 8,
+                  bottom: tabHeight + 6,
+                  height: 64,
+                  child: const MiniPlayer(),
+                ),
               Positioned(
-                left: 8,
-                right: 8,
-                bottom: tabHeight + 6,
-                height: 64,
-                child: const MiniPlayer(),
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: tabHeight,
+                child: _TabBar(selected: _tab, onSelect: selectTab),
               ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: tabHeight,
-              child: _TabBar(selected: _tab, onSelect: selectTab),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

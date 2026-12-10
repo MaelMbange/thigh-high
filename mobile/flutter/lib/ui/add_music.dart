@@ -5,13 +5,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../app/app_state.dart';
+import '../app/share_state.dart';
+import '../src/rust/api/share.dart';
 import 'common.dart';
 import 'dialogs.dart';
 import 'page.dart';
+import 'share.dart';
 import 'theme.dart';
 
-/// "Ajouter": a link downloaded by the PC or the Android phone (relay, to
-/// come), files from the Files app, and the sync with the PC.
+/// "Ajouter": a link downloaded by the PC or the Android phone (relay),
+/// files from the Files app, and the exchange with the other devices.
 class AddMusicScreen extends StatefulWidget {
   const AddMusicScreen({super.key});
 
@@ -23,6 +26,30 @@ class _AddMusicScreenState extends State<AddMusicScreen> {
   final _link = TextEditingController();
   bool _importing = false;
   final _added = <String>[];
+
+  /// The device chosen in "Télécharger via" (by name, as Bonjour lists it).
+  String? _via;
+
+  NearDevice? _relayDevice(ShareState share) {
+    final (mine, pairing) = share.pickable(relayOnly: true);
+    final all = [...mine, ...pairing];
+    return all.where((d) => d.name == _via).firstOrNull ?? mine.firstOrNull;
+  }
+
+  void _download(ShareState share, NearDevice to) {
+    final url = _link.text.trim();
+    if (url.isEmpty) return;
+    final task = share.relay(to, url);
+    setState(() => _link.clear());
+    // A device in pairing mode asks for its code first.
+    if (!share.isPaired(to)) {
+      Future.delayed(const Duration(milliseconds: 600), () {
+        if (mounted && task.status?.phase == JobPhase.needsCode) {
+          askRelayCode(context, task);
+        }
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -76,6 +103,8 @@ class _AddMusicScreenState extends State<AddMusicScreen> {
   @override
   Widget build(BuildContext context) {
     final p = ThighColors.of(context);
+    final share = context.watch<ShareState>();
+    final via = _relayDevice(share);
     return CupertinoPageScaffold(
       backgroundColor: Shade.background,
       child: IosPage(
@@ -120,7 +149,16 @@ class _AddMusicScreenState extends State<AddMusicScreen> {
                         ],
                       ),
                       const SizedBox(height: 16),
-                      const _RelayEmpty(),
+                      if (via == null)
+                        const _RelayEmpty()
+                      else
+                        _RelayVia(
+                          device: via,
+                          onChange: () async {
+                            final d = await pickRelayDevice(context);
+                            if (d != null) setState(() => _via = d.name);
+                          },
+                        ),
                       const SizedBox(height: 16),
                       Row(
                         children: [
@@ -129,7 +167,10 @@ class _AddMusicScreenState extends State<AddMusicScreen> {
                               icon: Icons.download,
                               label: 'Télécharger',
                               filled: true,
-                              onPressed: null,
+                              onPressed:
+                                  via == null || _link.text.trim().isEmpty
+                                  ? null
+                                  : () => _download(share, via),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -145,6 +186,39 @@ class _AddMusicScreenState extends State<AddMusicScreen> {
                     ],
                   ),
                 ),
+                if (share.relays.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 20, 0, 6),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'En cours',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: Shade.text,
+                            ),
+                          ),
+                        ),
+                        if (share.relays.any((r) => r.over))
+                          CupertinoButton(
+                            padding: EdgeInsets.zero,
+                            onPressed: share.clearRelays,
+                            child: Text(
+                              'Effacer',
+                              style: TextStyle(color: p.primary),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  for (final r in share.relays.take(20))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _RelayCard(task: r),
+                    ),
+                ],
                 if (_added.isNotEmpty) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 20, 0, 6),
@@ -227,10 +301,15 @@ class _AddMusicScreenState extends State<AddMusicScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: _BigButton(
-                        icon: Icons.sync,
-                        title: 'Synchroniser avec le PC',
-                        detail: 'bientôt',
-                        onTap: () => showSoon(context, 'La synchronisation'),
+                        icon: Icons.devices,
+                        title: 'Échanger avec un appareil',
+                        detail: 'envoyer et recevoir',
+                        onTap: () => Navigator.of(context).push(
+                          iosRoute(
+                            (_) =>
+                                const DevicesScreen(previousTitle: 'Ajouter'),
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -268,7 +347,7 @@ class _AddMusicScreenState extends State<AddMusicScreen> {
   }
 }
 
-/// Until the relay exists: says who will download the link.
+/// No device to download the link yet: says what to open.
 class _RelayEmpty extends StatelessWidget {
   const _RelayEmpty();
 
@@ -297,10 +376,166 @@ class _RelayEmpty extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           const Text(
-            "thigh-high sur le PC ou sur Android, sur le même Wi-Fi, téléchargera le lien et l'enverra ici. Arrive bientôt sur iPhone.",
+            "Ouvre thigh-high sur ton PC ou ton téléphone Android, sur le même Wi-Fi : il télécharge le lien et te l'envoie. Associe-le d'abord dans Paramètres › Appareils.",
             textAlign: TextAlign.center,
             style: Txt.small,
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Télécharger via · Wetwork · PC · Changer".
+class _RelayVia extends StatelessWidget {
+  const _RelayVia({required this.device, required this.onChange});
+
+  final NearDevice device;
+  final VoidCallback onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ThighColors.of(context);
+    return GestureDetector(
+      onTap: onChange,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+        decoration: BoxDecoration(
+          color: Shade.surfaceHigh,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.wifi_tethering, color: p.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Télécharger via', style: Txt.small),
+                  Text(
+                    '${device.name} · ${osName(device.os)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Shade.text,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Text('Changer', style: TextStyle(fontSize: 15, color: p.primary)),
+            const Icon(Icons.chevron_right, color: Shade.info),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A relayed link: waiting for the other owner, downloading, added or failed.
+class _RelayCard extends StatelessWidget {
+  const _RelayCard({required this.task});
+
+  final RelayTask task;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ThighColors.of(context);
+    final s = task.status;
+    final name = s?.peer ?? task.device.name;
+    final phase = s?.phase ?? JobPhase.connecting;
+    Widget line(Widget icon, String text) => Row(
+      children: [
+        SizedBox(width: 14, height: 14, child: Center(child: icon)),
+        const SizedBox(width: 6),
+        Expanded(child: Text(text, style: Txt.small)),
+      ],
+    );
+    final spinner = const CupertinoActivityIndicator(radius: 6);
+    final (Widget status, double? progress) = switch (phase) {
+      JobPhase.connecting ||
+      JobPhase.pairing => (line(spinner, 'Connexion à $name…'), null),
+      JobPhase.needsCode => (
+        GestureDetector(
+          onTap: () => askRelayCode(context, task),
+          child: line(
+            Icon(Icons.lock, size: 14, color: p.primary),
+            "Tape le code affiché sur $name",
+          ),
+        ),
+        null,
+      ),
+      JobPhase.waiting => (
+        line(spinner, "En attente de l'accord de $name"),
+        null,
+      ),
+      JobPhase.downloading || JobPhase.transferring => (
+        line(
+          Icon(osIcon(task.device.os), size: 14, color: p.primary),
+          '$name télécharge · ${s!.percent} %',
+        ),
+        s.percent / 100,
+      ),
+      JobPhase.done => (
+        line(
+          Icon(Icons.check, size: 14, color: p.primary),
+          'Ajouté à la bibliothèque',
+        ),
+        null,
+      ),
+      JobPhase.failed => (
+        line(
+          const Icon(Icons.error_outline, size: 14, color: Shade.deleteRed),
+          s!.errorKind == 'failed'
+              ? 'Échec : ${s.errorMessage ?? ''}'
+              : shareErrorText(s.errorKind, name, message: s.errorMessage),
+        ),
+        null,
+      ),
+    };
+    return _Card(
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  task.title ?? task.url,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Txt.title,
+                ),
+                const SizedBox(height: 2),
+                status,
+                if (progress != null) ...[
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: LinearProgressIndicator(
+                      value: progress.clamp(0, 1),
+                      minHeight: 5,
+                      color: p.primary,
+                      backgroundColor: p.primary.withValues(alpha: 0.18),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (!task.over)
+            CupertinoButton(
+              padding: const EdgeInsets.only(left: 8),
+              onPressed: () => context.read<ShareState>().cancelRelay(task),
+              child: const Icon(
+                Icons.close,
+                color: Shade.info,
+                semanticLabel: 'Annuler',
+              ),
+            ),
         ],
       ),
     );

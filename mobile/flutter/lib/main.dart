@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 
 import 'app/app_state.dart';
 import 'app/settings.dart';
+import 'app/share_state.dart';
 import 'library/library.dart';
 import 'library/listening.dart';
 import 'library/playlists.dart';
@@ -41,9 +42,19 @@ Future<void> main() async {
     ),
   );
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle.light);
-  runApp(ChangeNotifierProvider.value(value: app, child: const ThighHighApp()));
+  final share = ShareState(app: app, dataDir: support);
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: app),
+        ChangeNotifierProvider.value(value: share),
+      ],
+      child: const ThighHighApp(),
+    ),
+  );
   await app.refresh();
   app.player.restore();
+  await share.start();
 }
 
 class ThighHighApp extends StatelessWidget {

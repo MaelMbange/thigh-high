@@ -34,6 +34,7 @@ class Settings extends ChangeNotifier {
       intensity = (o['intensity'] as num?)?.toDouble() ?? 0.22;
       icon = IconBackground.values.byName(o['icon'] as String? ?? 'night');
       networkName = o['name'] as String? ?? 'iPhone';
+      receive = o['receive'] as bool? ?? true;
     } catch (_) {
       // First launch: the defaults.
     }
@@ -53,6 +54,9 @@ class Settings extends ChangeNotifier {
   IconBackground icon = IconBackground.night;
   String networkName = 'iPhone';
 
+  /// "Recevoir des morceaux": Mes appareils (true) or Désactivé.
+  bool receive = true;
+
   void update(void Function(Settings s) change) {
     change(this);
     _file.writeAsStringSync(
@@ -65,6 +69,7 @@ class Settings extends ChangeNotifier {
         'intensity': intensity,
         'icon': icon.name,
         'name': networkName,
+        'receive': receive,
       }),
     );
     notifyListeners();

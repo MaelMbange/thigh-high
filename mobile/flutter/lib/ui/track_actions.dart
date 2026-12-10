@@ -9,6 +9,7 @@ import '../library/playlists.dart';
 import '../library/track.dart';
 import 'common.dart';
 import 'dialogs.dart';
+import 'share.dart';
 import 'theme.dart';
 
 /// The iOS action sheet of a track, tinted by the cover playing: the track
@@ -225,6 +226,14 @@ class _TrackSheet extends StatelessWidget {
                 onTap: () {
                   Navigator.pop(context);
                   _chooseCollection(parent, track);
+                },
+              ),
+              action(
+                'Envoyer vers…',
+                chevron: true,
+                onTap: () {
+                  Navigator.pop(context);
+                  showSendTo(parent, [track]);
                 },
               ),
               action(

@@ -10,6 +10,7 @@ import 'api/cover.dart';
 import 'api/genre.dart';
 import 'api/library.dart';
 import 'api/player.dart';
+import 'api/share.dart';
 import 'api/text.dart';
 
 import 'dart:async';
@@ -31,6 +32,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   get rust_arc_decrement_strong_count_AudioEnginePtr => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine;
 
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_ShareHostPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_ShareJobPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob;
+
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
@@ -41,14 +50,50 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ShareHost
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    dynamic raw,
+  );
+
+  @protected
+  ShareJob
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    dynamic raw,
+  );
+
+  @protected
   AudioEngine
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
     dynamic raw,
   );
 
   @protected
+  ShareHost
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    dynamic raw,
+  );
+
+  @protected
+  ShareJob
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    dynamic raw,
+  );
+
+  @protected
   AudioEngine
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
+    dynamic raw,
+  );
+
+  @protected
+  ShareHost
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    dynamic raw,
+  );
+
+  @protected
+  ShareJob
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
     dynamic raw,
   );
 
@@ -62,6 +107,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CoverPalette dco_decode_box_autoadd_cover_palette(dynamic raw);
 
   @protected
+  PairingCode dco_decode_box_autoadd_pairing_code(dynamic raw);
+
+  @protected
+  ShareDevice dco_decode_box_autoadd_share_device(dynamic raw);
+
+  @protected
+  ShareProgress dco_decode_box_autoadd_share_progress(dynamic raw);
+
+  @protected
+  ShareReport dco_decode_box_autoadd_share_report(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
@@ -69,6 +126,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   double dco_decode_f_32(dynamic raw);
+
+  @protected
+  int dco_decode_i_32(dynamic raw);
+
+  @protected
+  JobPhase dco_decode_job_phase(dynamic raw);
+
+  @protected
+  JobStatus dco_decode_job_status(dynamic raw);
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<String?> dco_decode_list_opt_String(dynamic raw);
 
   @protected
   Float32List dco_decode_list_prim_f_32_strict(dynamic raw);
@@ -80,6 +152,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<ShareDevice> dco_decode_list_share_device(dynamic raw);
+
+  @protected
+  List<ShareEvent> dco_decode_list_share_event(dynamic raw);
+
+  @protected
+  List<ShareItem> dco_decode_list_share_item(dynamic raw);
+
+  @protected
+  List<ShareKnown> dco_decode_list_share_known(dynamic raw);
+
+  @protected
+  List<ShareTrack> dco_decode_list_share_track(dynamic raw);
+
+  @protected
   List<TrackInfo> dco_decode_list_track_info(dynamic raw);
 
   @protected
@@ -89,19 +176,64 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CoverPalette? dco_decode_opt_box_autoadd_cover_palette(dynamic raw);
 
   @protected
+  PairingCode? dco_decode_opt_box_autoadd_pairing_code(dynamic raw);
+
+  @protected
+  ShareDevice? dco_decode_opt_box_autoadd_share_device(dynamic raw);
+
+  @protected
+  ShareProgress? dco_decode_opt_box_autoadd_share_progress(dynamic raw);
+
+  @protected
+  ShareReport? dco_decode_opt_box_autoadd_share_report(dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  PairingCode dco_decode_pairing_code(dynamic raw);
+
+  @protected
   PlayerStatus dco_decode_player_status(dynamic raw);
+
+  @protected
+  ShareDevice dco_decode_share_device(dynamic raw);
+
+  @protected
+  ShareEvent dco_decode_share_event(dynamic raw);
+
+  @protected
+  ShareEventKind dco_decode_share_event_kind(dynamic raw);
+
+  @protected
+  ShareItem dco_decode_share_item(dynamic raw);
+
+  @protected
+  ShareKnown dco_decode_share_known(dynamic raw);
+
+  @protected
+  ShareProgress dco_decode_share_progress(dynamic raw);
+
+  @protected
+  ShareReport dco_decode_share_report(dynamic raw);
+
+  @protected
+  ShareTrack dco_decode_share_track(dynamic raw);
 
   @protected
   TrackInfo dco_decode_track_info(dynamic raw);
 
   @protected
+  int dco_decode_u_16(dynamic raw);
+
+  @protected
   int dco_decode_u_32(dynamic raw);
+
+  @protected
+  BigInt dco_decode_u_64(dynamic raw);
 
   @protected
   int dco_decode_u_8(dynamic raw);
@@ -122,14 +254,50 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ShareHost
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShareJob
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   AudioEngine
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
     SseDeserializer deserializer,
   );
 
   @protected
+  ShareHost
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShareJob
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   AudioEngine
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShareHost
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShareJob
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
     SseDeserializer deserializer,
   );
 
@@ -145,6 +313,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PairingCode sse_decode_box_autoadd_pairing_code(SseDeserializer deserializer);
+
+  @protected
+  ShareDevice sse_decode_box_autoadd_share_device(SseDeserializer deserializer);
+
+  @protected
+  ShareProgress sse_decode_box_autoadd_share_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShareReport sse_decode_box_autoadd_share_report(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
@@ -154,6 +336,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   double sse_decode_f_32(SseDeserializer deserializer);
 
   @protected
+  int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  JobPhase sse_decode_job_phase(SseDeserializer deserializer);
+
+  @protected
+  JobStatus sse_decode_job_status(SseDeserializer deserializer);
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<String?> sse_decode_list_opt_String(SseDeserializer deserializer);
+
+  @protected
   Float32List sse_decode_list_prim_f_32_strict(SseDeserializer deserializer);
 
   @protected
@@ -161,6 +358,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<ShareDevice> sse_decode_list_share_device(SseDeserializer deserializer);
+
+  @protected
+  List<ShareEvent> sse_decode_list_share_event(SseDeserializer deserializer);
+
+  @protected
+  List<ShareItem> sse_decode_list_share_item(SseDeserializer deserializer);
+
+  @protected
+  List<ShareKnown> sse_decode_list_share_known(SseDeserializer deserializer);
+
+  @protected
+  List<ShareTrack> sse_decode_list_share_track(SseDeserializer deserializer);
 
   @protected
   List<TrackInfo> sse_decode_list_track_info(SseDeserializer deserializer);
@@ -174,19 +386,72 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PairingCode? sse_decode_opt_box_autoadd_pairing_code(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShareDevice? sse_decode_opt_box_autoadd_share_device(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShareProgress? sse_decode_opt_box_autoadd_share_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShareReport? sse_decode_opt_box_autoadd_share_report(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  PairingCode sse_decode_pairing_code(SseDeserializer deserializer);
+
+  @protected
   PlayerStatus sse_decode_player_status(SseDeserializer deserializer);
+
+  @protected
+  ShareDevice sse_decode_share_device(SseDeserializer deserializer);
+
+  @protected
+  ShareEvent sse_decode_share_event(SseDeserializer deserializer);
+
+  @protected
+  ShareEventKind sse_decode_share_event_kind(SseDeserializer deserializer);
+
+  @protected
+  ShareItem sse_decode_share_item(SseDeserializer deserializer);
+
+  @protected
+  ShareKnown sse_decode_share_known(SseDeserializer deserializer);
+
+  @protected
+  ShareProgress sse_decode_share_progress(SseDeserializer deserializer);
+
+  @protected
+  ShareReport sse_decode_share_report(SseDeserializer deserializer);
+
+  @protected
+  ShareTrack sse_decode_share_track(SseDeserializer deserializer);
 
   @protected
   TrackInfo sse_decode_track_info(SseDeserializer deserializer);
 
   @protected
+  int sse_decode_u_16(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_32(SseDeserializer deserializer);
+
+  @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_8(SseDeserializer deserializer);
@@ -196,9 +461,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
-
-  @protected
-  int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
   void sse_encode_AnyhowException(
@@ -215,6 +477,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    ShareHost self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    ShareJob self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
     AudioEngine self,
     SseSerializer serializer,
@@ -222,8 +498,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    ShareHost self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    ShareJob self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
     AudioEngine self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    ShareHost self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    ShareJob self,
     SseSerializer serializer,
   );
 
@@ -240,6 +544,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_pairing_code(
+    PairingCode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_share_device(
+    ShareDevice self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_share_progress(
+    ShareProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_share_report(
+    ShareReport self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
@@ -247,6 +575,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_f_32(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_job_phase(JobPhase self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_job_status(JobStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_opt_String(List<String?> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_f_32_strict(
@@ -260,6 +603,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_share_device(
+    List<ShareDevice> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_share_event(
+    List<ShareEvent> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_share_item(
+    List<ShareItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_share_known(
+    List<ShareKnown> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_share_track(
+    List<ShareTrack> self,
     SseSerializer serializer,
   );
 
@@ -279,6 +652,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_pairing_code(
+    PairingCode? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_share_device(
+    ShareDevice? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_share_progress(
+    ShareProgress? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_share_report(
+    ShareReport? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
@@ -288,13 +685,49 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_pairing_code(PairingCode self, SseSerializer serializer);
+
+  @protected
   void sse_encode_player_status(PlayerStatus self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_share_device(ShareDevice self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_share_event(ShareEvent self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_share_event_kind(
+    ShareEventKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_share_item(ShareItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_share_known(ShareKnown self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_share_progress(ShareProgress self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_share_report(ShareReport self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_share_track(ShareTrack self, SseSerializer serializer);
 
   @protected
   void sse_encode_track_info(TrackInfo self, SseSerializer serializer);
 
   @protected
+  void sse_encode_u_16(int self, SseSerializer serializer);
+
+  @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_8(int self, SseSerializer serializer);
@@ -304,9 +737,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_i_32(int self, SseSerializer serializer);
 }
 
 // Section: wire_class
@@ -329,6 +759,38 @@ class RustLibWire implements BaseWire {
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
         ptr,
       );
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+        ptr,
+      );
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+        ptr,
+      );
 }
 
 @JS('wasm_bindgen')
@@ -344,6 +806,26 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external void
   rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
+    int ptr,
+  );
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    int ptr,
+  );
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
     int ptr,
   );
 }

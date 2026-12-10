@@ -7,6 +7,7 @@ import 'api/cover.dart';
 import 'api/genre.dart';
 import 'api/library.dart';
 import 'api/player.dart';
+import 'api/share.dart';
 import 'api/text.dart';
 
 import 'dart:async';
@@ -71,7 +72,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1089296232;
+  int get rustContentHash => 1240252358;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -124,6 +125,87 @@ abstract class RustLibApi extends BaseApi {
     required int count,
   });
 
+  void crateApiShareShareHostAnswer({
+    required ShareHost that,
+    required BigInt id,
+    required bool accept,
+    required bool always,
+  });
+
+  void crateApiShareShareHostCancel({
+    required ShareHost that,
+    required BigInt id,
+  });
+
+  void crateApiShareShareHostClosePairing({required ShareHost that});
+
+  List<ShareDevice> crateApiShareShareHostDevices({required ShareHost that});
+
+  void crateApiShareShareHostForget({
+    required ShareHost that,
+    required String id,
+  });
+
+  String crateApiShareShareHostOpenPairing({required ShareHost that});
+
+  PairingCode? crateApiShareShareHostPairing({required ShareHost that});
+
+  List<ShareEvent> crateApiShareShareHostPollEvents({required ShareHost that});
+
+  int crateApiShareShareHostPort({required ShareHost that});
+
+  bool crateApiShareShareHostSetAutoAccept({
+    required ShareHost that,
+    required String id,
+    required bool on_,
+  });
+
+  void crateApiShareShareHostSetEnabled({
+    required ShareHost that,
+    required bool on_,
+  });
+
+  Future<void> crateApiShareShareHostSetKnown({
+    required ShareHost that,
+    required List<ShareKnown> tracks,
+  });
+
+  String crateApiShareShareHostShortId({required ShareHost that});
+
+  Future<ShareHost> crateApiShareShareHostStart({
+    required String dir,
+    required String name,
+    required String library_,
+  });
+
+  void crateApiShareShareHostStop({required ShareHost that});
+
+  void crateApiShareShareJobCancel({required ShareJob that});
+
+  ShareJob crateApiShareShareJobRelay({
+    required String dir,
+    required List<String> addrs,
+    required String name,
+    required String url,
+    required String library_,
+    required List<ShareKnown> knownTracks,
+  });
+
+  ShareJob crateApiShareShareJobSend({
+    required String dir,
+    required List<String> addrs,
+    required String name,
+    String? playlist,
+    required List<ShareTrack> tracks,
+  });
+
+  JobStatus crateApiShareShareJobStatus({required ShareJob that});
+
+  void crateApiShareShareJobSubmitCode({
+    required ShareJob that,
+    required String code,
+  });
+
   Future<Uint8List?> crateApiCoverCoverArt({required String path});
 
   Future<CoverPalette?> crateApiCoverCoverPalette({required List<int> image});
@@ -135,7 +217,14 @@ abstract class RustLibApi extends BaseApi {
     int? durationMs,
   });
 
+  Future<void> crateApiShareForgetDevice({
+    required String dir,
+    required String id,
+  });
+
   Future<bool> crateApiLibraryIsAudioFile({required String path});
+
+  Future<List<ShareDevice>> crateApiSharePairedDevices({required String dir});
 
   Future<TrackInfo> crateApiLibraryReadTrack({required String path});
 
@@ -148,6 +237,12 @@ abstract class RustLibApi extends BaseApi {
 
   String crateApiTextSearchKey({required String text});
 
+  Future<bool> crateApiShareSetDeviceAutoAccept({
+    required String dir,
+    required String id,
+    required bool on_,
+  });
+
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_AudioEngine;
 
@@ -155,6 +250,22 @@ abstract class RustLibApi extends BaseApi {
   get rust_arc_decrement_strong_count_AudioEngine;
 
   CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_AudioEnginePtr;
+
+  RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_ShareHost;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_ShareHost;
+
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_ShareHostPtr;
+
+  RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_ShareJob;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_ShareJob;
+
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_ShareJobPtr;
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -517,6 +628,629 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  void crateApiShareShareHostAnswer({
+    required ShareHost that,
+    required BigInt id,
+    required bool accept,
+    required bool always,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          sse_encode_u_64(id, serializer);
+          sse_encode_bool(accept, serializer);
+          sse_encode_bool(always, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareHostAnswerConstMeta,
+        argValues: [that, id, accept, always],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostAnswerConstMeta =>
+      const TaskConstMeta(
+        debugName: "ShareHost_answer",
+        argNames: ["that", "id", "accept", "always"],
+      );
+
+  @override
+  void crateApiShareShareHostCancel({
+    required ShareHost that,
+    required BigInt id,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          sse_encode_u_64(id, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareHostCancelConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostCancelConstMeta =>
+      const TaskConstMeta(
+        debugName: "ShareHost_cancel",
+        argNames: ["that", "id"],
+      );
+
+  @override
+  void crateApiShareShareHostClosePairing({required ShareHost that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareHostClosePairingConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostClosePairingConstMeta =>
+      const TaskConstMeta(
+        debugName: "ShareHost_close_pairing",
+        argNames: ["that"],
+      );
+
+  @override
+  List<ShareDevice> crateApiShareShareHostDevices({required ShareHost that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_share_device,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareHostDevicesConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostDevicesConstMeta =>
+      const TaskConstMeta(debugName: "ShareHost_devices", argNames: ["that"]);
+
+  @override
+  void crateApiShareShareHostForget({
+    required ShareHost that,
+    required String id,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiShareShareHostForgetConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostForgetConstMeta =>
+      const TaskConstMeta(
+        debugName: "ShareHost_forget",
+        argNames: ["that", "id"],
+      );
+
+  @override
+  String crateApiShareShareHostOpenPairing({required ShareHost that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareHostOpenPairingConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostOpenPairingConstMeta =>
+      const TaskConstMeta(
+        debugName: "ShareHost_open_pairing",
+        argNames: ["that"],
+      );
+
+  @override
+  PairingCode? crateApiShareShareHostPairing({required ShareHost that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 19)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_pairing_code,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareHostPairingConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostPairingConstMeta =>
+      const TaskConstMeta(debugName: "ShareHost_pairing", argNames: ["that"]);
+
+  @override
+  List<ShareEvent> crateApiShareShareHostPollEvents({required ShareHost that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_share_event,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareHostPollEventsConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostPollEventsConstMeta =>
+      const TaskConstMeta(
+        debugName: "ShareHost_poll_events",
+        argNames: ["that"],
+      );
+
+  @override
+  int crateApiShareShareHostPort({required ShareHost that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_u_16,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareHostPortConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostPortConstMeta =>
+      const TaskConstMeta(debugName: "ShareHost_port", argNames: ["that"]);
+
+  @override
+  bool crateApiShareShareHostSetAutoAccept({
+    required ShareHost that,
+    required String id,
+    required bool on_,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          sse_encode_bool(on_, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 22)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiShareShareHostSetAutoAcceptConstMeta,
+        argValues: [that, id, on_],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostSetAutoAcceptConstMeta =>
+      const TaskConstMeta(
+        debugName: "ShareHost_set_auto_accept",
+        argNames: ["that", "id", "on_"],
+      );
+
+  @override
+  void crateApiShareShareHostSetEnabled({
+    required ShareHost that,
+    required bool on_,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          sse_encode_bool(on_, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareHostSetEnabledConstMeta,
+        argValues: [that, on_],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostSetEnabledConstMeta =>
+      const TaskConstMeta(
+        debugName: "ShareHost_set_enabled",
+        argNames: ["that", "on_"],
+      );
+
+  @override
+  Future<void> crateApiShareShareHostSetKnown({
+    required ShareHost that,
+    required List<ShareKnown> tracks,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          sse_encode_list_share_known(tracks, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 24,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareHostSetKnownConstMeta,
+        argValues: [that, tracks],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostSetKnownConstMeta =>
+      const TaskConstMeta(
+        debugName: "ShareHost_set_known",
+        argNames: ["that", "tracks"],
+      );
+
+  @override
+  String crateApiShareShareHostShortId({required ShareHost that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareHostShortIdConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostShortIdConstMeta =>
+      const TaskConstMeta(debugName: "ShareHost_short_id", argNames: ["that"]);
+
+  @override
+  Future<ShareHost> crateApiShareShareHostStart({
+    required String dir,
+    required String name,
+    required String library_,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(dir, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_String(library_, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 26,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiShareShareHostStartConstMeta,
+        argValues: [dir, name, library_],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostStartConstMeta =>
+      const TaskConstMeta(
+        debugName: "ShareHost_start",
+        argNames: ["dir", "name", "library_"],
+      );
+
+  @override
+  void crateApiShareShareHostStop({required ShareHost that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareHostStopConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareHostStopConstMeta =>
+      const TaskConstMeta(debugName: "ShareHost_stop", argNames: ["that"]);
+
+  @override
+  void crateApiShareShareJobCancel({required ShareJob that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareJobCancelConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareJobCancelConstMeta =>
+      const TaskConstMeta(debugName: "ShareJob_cancel", argNames: ["that"]);
+
+  @override
+  ShareJob crateApiShareShareJobRelay({
+    required String dir,
+    required List<String> addrs,
+    required String name,
+    required String url,
+    required String library_,
+    required List<ShareKnown> knownTracks,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(dir, serializer);
+          sse_encode_list_String(addrs, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_String(url, serializer);
+          sse_encode_String(library_, serializer);
+          sse_encode_list_share_known(knownTracks, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareJobRelayConstMeta,
+        argValues: [dir, addrs, name, url, library_, knownTracks],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareJobRelayConstMeta => const TaskConstMeta(
+    debugName: "ShareJob_relay",
+    argNames: ["dir", "addrs", "name", "url", "library_", "knownTracks"],
+  );
+
+  @override
+  ShareJob crateApiShareShareJobSend({
+    required String dir,
+    required List<String> addrs,
+    required String name,
+    String? playlist,
+    required List<ShareTrack> tracks,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(dir, serializer);
+          sse_encode_list_String(addrs, serializer);
+          sse_encode_String(name, serializer);
+          sse_encode_opt_String(playlist, serializer);
+          sse_encode_list_share_track(tracks, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareJobSendConstMeta,
+        argValues: [dir, addrs, name, playlist, tracks],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareJobSendConstMeta => const TaskConstMeta(
+    debugName: "ShareJob_send",
+    argNames: ["dir", "addrs", "name", "playlist", "tracks"],
+  );
+
+  @override
+  JobStatus crateApiShareShareJobStatus({required ShareJob that}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_job_status,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareJobStatusConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareJobStatusConstMeta =>
+      const TaskConstMeta(debugName: "ShareJob_status", argNames: ["that"]);
+
+  @override
+  void crateApiShareShareJobSubmitCode({
+    required ShareJob that,
+    required String code,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+            that,
+            serializer,
+          );
+          sse_encode_String(code, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiShareShareJobSubmitCodeConstMeta,
+        argValues: [that, code],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareShareJobSubmitCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "ShareJob_submit_code",
+        argNames: ["that", "code"],
+      );
+
+  @override
   Future<Uint8List?> crateApiCoverCoverArt({required String path}) {
     return handler.executeNormal(
       NormalTask(
@@ -526,7 +1260,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 33,
             port: port_,
           );
         },
@@ -554,7 +1288,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 34,
             port: port_,
           );
         },
@@ -581,7 +1315,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 35,
             port: port_,
           );
         },
@@ -613,7 +1347,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 36,
             port: port_,
           );
         },
@@ -634,6 +1368,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<void> crateApiShareForgetDevice({
+    required String dir,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(dir, serializer);
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 37,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiShareForgetDeviceConstMeta,
+        argValues: [dir, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareForgetDeviceConstMeta =>
+      const TaskConstMeta(debugName: "forget_device", argNames: ["dir", "id"]);
+
+  @override
   Future<bool> crateApiLibraryIsAudioFile({required String path}) {
     return handler.executeNormal(
       NormalTask(
@@ -643,7 +1409,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 38,
             port: port_,
           );
         },
@@ -662,6 +1428,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "is_audio_file", argNames: ["path"]);
 
   @override
+  Future<List<ShareDevice>> crateApiSharePairedDevices({required String dir}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(dir, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 39,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_share_device,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSharePairedDevicesConstMeta,
+        argValues: [dir],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSharePairedDevicesConstMeta =>
+      const TaskConstMeta(debugName: "paired_devices", argNames: ["dir"]);
+
+  @override
   Future<TrackInfo> crateApiLibraryReadTrack({required String path}) {
     return handler.executeNormal(
       NormalTask(
@@ -671,7 +1465,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 40,
             port: port_,
           );
         },
@@ -703,7 +1497,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 41,
             port: port_,
           );
         },
@@ -733,7 +1527,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 42,
             port: port_,
           );
         },
@@ -758,7 +1552,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(text, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 43)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -774,6 +1568,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiTextSearchKeyConstMeta =>
       const TaskConstMeta(debugName: "search_key", argNames: ["text"]);
 
+  @override
+  Future<bool> crateApiShareSetDeviceAutoAccept({
+    required String dir,
+    required String id,
+    required bool on_,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(dir, serializer);
+          sse_encode_String(id, serializer);
+          sse_encode_bool(on_, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 44,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiShareSetDeviceAutoAcceptConstMeta,
+        argValues: [dir, id, on_],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiShareSetDeviceAutoAcceptConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_device_auto_accept",
+        argNames: ["dir", "id", "on_"],
+      );
+
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_AudioEngine => wire
       .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine;
@@ -781,6 +1612,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RustArcDecrementStrongCountFnType
   get rust_arc_decrement_strong_count_AudioEngine => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine;
+
+  RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_ShareHost => wire
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_ShareHost => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost;
+
+  RustArcIncrementStrongCountFnType
+  get rust_arc_increment_strong_count_ShareJob => wire
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob;
+
+  RustArcDecrementStrongCountFnType
+  get rust_arc_decrement_strong_count_ShareJob => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob;
 
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw) {
@@ -798,6 +1645,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ShareHost
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ShareHostImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  ShareJob
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ShareJobImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   AudioEngine
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
     dynamic raw,
@@ -807,12 +1672,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ShareHost
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ShareHostImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  ShareJob
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ShareJobImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   AudioEngine
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return AudioEngineImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  ShareHost
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ShareHostImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  ShareJob
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ShareJobImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -831,6 +1732,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   CoverPalette dco_decode_box_autoadd_cover_palette(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_cover_palette(raw);
+  }
+
+  @protected
+  PairingCode dco_decode_box_autoadd_pairing_code(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_pairing_code(raw);
+  }
+
+  @protected
+  ShareDevice dco_decode_box_autoadd_share_device(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_share_device(raw);
+  }
+
+  @protected
+  ShareProgress dco_decode_box_autoadd_share_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_share_progress(raw);
+  }
+
+  @protected
+  ShareReport dco_decode_box_autoadd_share_report(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_share_report(raw);
   }
 
   @protected
@@ -859,6 +1784,56 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int dco_decode_i_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
+  JobPhase dco_decode_job_phase(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return JobPhase.values[raw as int];
+  }
+
+  @protected
+  JobStatus dco_decode_job_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
+    return JobStatus(
+      phase: dco_decode_job_phase(arr[0]),
+      peer: dco_decode_opt_String(arr[1]),
+      codeError: dco_decode_opt_String(arr[2]),
+      percent: dco_decode_u_8(arr[3]),
+      index: dco_decode_u_32(arr[4]),
+      title: dco_decode_String(arr[5]),
+      filesDone: dco_decode_u_32(arr[6]),
+      files: dco_decode_u_32(arr[7]),
+      bytesDone: dco_decode_u_64(arr[8]),
+      bytes: dco_decode_u_64(arr[9]),
+      sent: dco_decode_u_32(arr[10]),
+      already: dco_decode_u_32(arr[11]),
+      failed: dco_decode_u_32(arr[12]),
+      paths: dco_decode_list_opt_String(arr[13]),
+      errorKind: dco_decode_opt_String(arr[14]),
+      errorMessage: dco_decode_opt_String(arr[15]),
+    );
+  }
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_String).toList();
+  }
+
+  @protected
+  List<String?> dco_decode_list_opt_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_opt_String).toList();
+  }
+
+  @protected
   Float32List dco_decode_list_prim_f_32_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Float32List;
@@ -874,6 +1849,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
+  }
+
+  @protected
+  List<ShareDevice> dco_decode_list_share_device(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_share_device).toList();
+  }
+
+  @protected
+  List<ShareEvent> dco_decode_list_share_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_share_event).toList();
+  }
+
+  @protected
+  List<ShareItem> dco_decode_list_share_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_share_item).toList();
+  }
+
+  @protected
+  List<ShareKnown> dco_decode_list_share_known(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_share_known).toList();
+  }
+
+  @protected
+  List<ShareTrack> dco_decode_list_share_track(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_share_track).toList();
   }
 
   @protected
@@ -895,6 +1900,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PairingCode? dco_decode_opt_box_autoadd_pairing_code(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_pairing_code(raw);
+  }
+
+  @protected
+  ShareDevice? dco_decode_opt_box_autoadd_share_device(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_share_device(raw);
+  }
+
+  @protected
+  ShareProgress? dco_decode_opt_box_autoadd_share_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_share_progress(raw);
+  }
+
+  @protected
+  ShareReport? dco_decode_opt_box_autoadd_share_report(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_share_report(raw);
+  }
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
@@ -904,6 +1933,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_list_prim_u_8_strict(raw);
+  }
+
+  @protected
+  PairingCode dco_decode_pairing_code(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return PairingCode(
+      code: dco_decode_String(arr[0]),
+      secondsLeft: dco_decode_u_32(arr[1]),
+    );
   }
 
   @protected
@@ -919,6 +1960,128 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       playing: dco_decode_bool(arr[3]),
       completed: dco_decode_u_32(arr[4]),
       error: dco_decode_opt_String(arr[5]),
+    );
+  }
+
+  @protected
+  ShareDevice dco_decode_share_device(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return ShareDevice(
+      id: dco_decode_String(arr[0]),
+      shortId: dco_decode_String(arr[1]),
+      name: dco_decode_String(arr[2]),
+      os: dco_decode_String(arr[3]),
+      autoAccept: dco_decode_bool(arr[4]),
+    );
+  }
+
+  @protected
+  ShareEvent dco_decode_share_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 14)
+      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
+    return ShareEvent(
+      kind: dco_decode_share_event_kind(arr[0]),
+      id: dco_decode_u_64(arr[1]),
+      device: dco_decode_opt_box_autoadd_share_device(arr[2]),
+      playlist: dco_decode_opt_String(arr[3]),
+      items: dco_decode_list_share_item(arr[4]),
+      bytes: dco_decode_u_64(arr[5]),
+      needsAnswer: dco_decode_bool(arr[6]),
+      progress: dco_decode_opt_box_autoadd_share_progress(arr[7]),
+      index: dco_decode_u_32(arr[8]),
+      path: dco_decode_opt_String(arr[9]),
+      report: dco_decode_opt_box_autoadd_share_report(arr[10]),
+      error: dco_decode_opt_String(arr[11]),
+      errorKind: dco_decode_opt_String(arr[12]),
+      url: dco_decode_opt_String(arr[13]),
+    );
+  }
+
+  @protected
+  ShareEventKind dco_decode_share_event_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ShareEventKind.values[raw as int];
+  }
+
+  @protected
+  ShareItem dco_decode_share_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return ShareItem(
+      fileName: dco_decode_String(arr[0]),
+      title: dco_decode_String(arr[1]),
+      artist: dco_decode_String(arr[2]),
+      size: dco_decode_u_64(arr[3]),
+      durationMs: dco_decode_u_64(arr[4]),
+      cover: dco_decode_opt_list_prim_u_8_strict(arr[5]),
+      have: dco_decode_bool(arr[6]),
+    );
+  }
+
+  @protected
+  ShareKnown dco_decode_share_known(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return ShareKnown(
+      path: dco_decode_String(arr[0]),
+      title: dco_decode_String(arr[1]),
+      artist: dco_decode_String(arr[2]),
+      durationMs: dco_decode_u_64(arr[3]),
+    );
+  }
+
+  @protected
+  ShareProgress dco_decode_share_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return ShareProgress(
+      index: dco_decode_u_32(arr[0]),
+      title: dco_decode_String(arr[1]),
+      filesDone: dco_decode_u_32(arr[2]),
+      files: dco_decode_u_32(arr[3]),
+      bytesDone: dco_decode_u_64(arr[4]),
+      bytes: dco_decode_u_64(arr[5]),
+    );
+  }
+
+  @protected
+  ShareReport dco_decode_share_report(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return ShareReport(
+      sent: dco_decode_u_32(arr[0]),
+      already: dco_decode_u_32(arr[1]),
+      failed: dco_decode_u_32(arr[2]),
+      cancelled: dco_decode_bool(arr[3]),
+      paths: dco_decode_list_opt_String(arr[4]),
+    );
+  }
+
+  @protected
+  ShareTrack dco_decode_share_track(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return ShareTrack(
+      path: dco_decode_String(arr[0]),
+      title: dco_decode_String(arr[1]),
+      artist: dco_decode_String(arr[2]),
+      album: dco_decode_String(arr[3]),
+      durationMs: dco_decode_u_64(arr[4]),
     );
   }
 
@@ -939,9 +2102,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int dco_decode_u_16(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
   int dco_decode_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
+  }
+
+  @protected
+  BigInt dco_decode_u_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeU64(raw);
   }
 
   @protected
@@ -982,6 +2157,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ShareHost
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return ShareHostImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  ShareJob
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return ShareJobImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
   AudioEngine
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
     SseDeserializer deserializer,
@@ -994,12 +2193,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ShareHost
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return ShareHostImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  ShareJob
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return ShareJobImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
   AudioEngine
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return AudioEngineImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  ShareHost
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return ShareHostImpl.frbInternalSseDecode(
+      sse_decode_usize(deserializer),
+      sse_decode_i_32(deserializer),
+    );
+  }
+
+  @protected
+  ShareJob
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return ShareJobImpl.frbInternalSseDecode(
       sse_decode_usize(deserializer),
       sse_decode_i_32(deserializer),
     );
@@ -1024,6 +2271,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_cover_palette(deserializer));
+  }
+
+  @protected
+  PairingCode sse_decode_box_autoadd_pairing_code(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_pairing_code(deserializer));
+  }
+
+  @protected
+  ShareDevice sse_decode_box_autoadd_share_device(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_share_device(deserializer));
+  }
+
+  @protected
+  ShareProgress sse_decode_box_autoadd_share_progress(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_share_progress(deserializer));
+  }
+
+  @protected
+  ShareReport sse_decode_box_autoadd_share_report(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_share_report(deserializer));
   }
 
   @protected
@@ -1052,6 +2331,82 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int sse_decode_i_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getInt32();
+  }
+
+  @protected
+  JobPhase sse_decode_job_phase(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return JobPhase.values[inner];
+  }
+
+  @protected
+  JobStatus sse_decode_job_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_phase = sse_decode_job_phase(deserializer);
+    var var_peer = sse_decode_opt_String(deserializer);
+    var var_codeError = sse_decode_opt_String(deserializer);
+    var var_percent = sse_decode_u_8(deserializer);
+    var var_index = sse_decode_u_32(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_filesDone = sse_decode_u_32(deserializer);
+    var var_files = sse_decode_u_32(deserializer);
+    var var_bytesDone = sse_decode_u_64(deserializer);
+    var var_bytes = sse_decode_u_64(deserializer);
+    var var_sent = sse_decode_u_32(deserializer);
+    var var_already = sse_decode_u_32(deserializer);
+    var var_failed = sse_decode_u_32(deserializer);
+    var var_paths = sse_decode_list_opt_String(deserializer);
+    var var_errorKind = sse_decode_opt_String(deserializer);
+    var var_errorMessage = sse_decode_opt_String(deserializer);
+    return JobStatus(
+      phase: var_phase,
+      peer: var_peer,
+      codeError: var_codeError,
+      percent: var_percent,
+      index: var_index,
+      title: var_title,
+      filesDone: var_filesDone,
+      files: var_files,
+      bytesDone: var_bytesDone,
+      bytes: var_bytes,
+      sent: var_sent,
+      already: var_already,
+      failed: var_failed,
+      paths: var_paths,
+      errorKind: var_errorKind,
+      errorMessage: var_errorMessage,
+    );
+  }
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <String>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_String(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<String?> sse_decode_list_opt_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <String?>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_opt_String(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   Float32List sse_decode_list_prim_f_32_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -1070,6 +2425,66 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
+  List<ShareDevice> sse_decode_list_share_device(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ShareDevice>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_share_device(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<ShareEvent> sse_decode_list_share_event(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ShareEvent>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_share_event(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<ShareItem> sse_decode_list_share_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ShareItem>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_share_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<ShareKnown> sse_decode_list_share_known(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ShareKnown>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_share_known(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<ShareTrack> sse_decode_list_share_track(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ShareTrack>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_share_track(deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -1109,6 +2524,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PairingCode? sse_decode_opt_box_autoadd_pairing_code(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_pairing_code(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  ShareDevice? sse_decode_opt_box_autoadd_share_device(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_share_device(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  ShareProgress? sse_decode_opt_box_autoadd_share_progress(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_share_progress(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  ShareReport? sse_decode_opt_box_autoadd_share_report(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_share_report(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -1131,6 +2598,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PairingCode sse_decode_pairing_code(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_code = sse_decode_String(deserializer);
+    var var_secondsLeft = sse_decode_u_32(deserializer);
+    return PairingCode(code: var_code, secondsLeft: var_secondsLeft);
+  }
+
+  @protected
   PlayerStatus sse_decode_player_status(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_path = sse_decode_opt_String(deserializer);
@@ -1146,6 +2621,154 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       playing: var_playing,
       completed: var_completed,
       error: var_error,
+    );
+  }
+
+  @protected
+  ShareDevice sse_decode_share_device(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_shortId = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_os = sse_decode_String(deserializer);
+    var var_autoAccept = sse_decode_bool(deserializer);
+    return ShareDevice(
+      id: var_id,
+      shortId: var_shortId,
+      name: var_name,
+      os: var_os,
+      autoAccept: var_autoAccept,
+    );
+  }
+
+  @protected
+  ShareEvent sse_decode_share_event(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_kind = sse_decode_share_event_kind(deserializer);
+    var var_id = sse_decode_u_64(deserializer);
+    var var_device = sse_decode_opt_box_autoadd_share_device(deserializer);
+    var var_playlist = sse_decode_opt_String(deserializer);
+    var var_items = sse_decode_list_share_item(deserializer);
+    var var_bytes = sse_decode_u_64(deserializer);
+    var var_needsAnswer = sse_decode_bool(deserializer);
+    var var_progress = sse_decode_opt_box_autoadd_share_progress(deserializer);
+    var var_index = sse_decode_u_32(deserializer);
+    var var_path = sse_decode_opt_String(deserializer);
+    var var_report = sse_decode_opt_box_autoadd_share_report(deserializer);
+    var var_error = sse_decode_opt_String(deserializer);
+    var var_errorKind = sse_decode_opt_String(deserializer);
+    var var_url = sse_decode_opt_String(deserializer);
+    return ShareEvent(
+      kind: var_kind,
+      id: var_id,
+      device: var_device,
+      playlist: var_playlist,
+      items: var_items,
+      bytes: var_bytes,
+      needsAnswer: var_needsAnswer,
+      progress: var_progress,
+      index: var_index,
+      path: var_path,
+      report: var_report,
+      error: var_error,
+      errorKind: var_errorKind,
+      url: var_url,
+    );
+  }
+
+  @protected
+  ShareEventKind sse_decode_share_event_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return ShareEventKind.values[inner];
+  }
+
+  @protected
+  ShareItem sse_decode_share_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_fileName = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_artist = sse_decode_String(deserializer);
+    var var_size = sse_decode_u_64(deserializer);
+    var var_durationMs = sse_decode_u_64(deserializer);
+    var var_cover = sse_decode_opt_list_prim_u_8_strict(deserializer);
+    var var_have = sse_decode_bool(deserializer);
+    return ShareItem(
+      fileName: var_fileName,
+      title: var_title,
+      artist: var_artist,
+      size: var_size,
+      durationMs: var_durationMs,
+      cover: var_cover,
+      have: var_have,
+    );
+  }
+
+  @protected
+  ShareKnown sse_decode_share_known(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_path = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_artist = sse_decode_String(deserializer);
+    var var_durationMs = sse_decode_u_64(deserializer);
+    return ShareKnown(
+      path: var_path,
+      title: var_title,
+      artist: var_artist,
+      durationMs: var_durationMs,
+    );
+  }
+
+  @protected
+  ShareProgress sse_decode_share_progress(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_index = sse_decode_u_32(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_filesDone = sse_decode_u_32(deserializer);
+    var var_files = sse_decode_u_32(deserializer);
+    var var_bytesDone = sse_decode_u_64(deserializer);
+    var var_bytes = sse_decode_u_64(deserializer);
+    return ShareProgress(
+      index: var_index,
+      title: var_title,
+      filesDone: var_filesDone,
+      files: var_files,
+      bytesDone: var_bytesDone,
+      bytes: var_bytes,
+    );
+  }
+
+  @protected
+  ShareReport sse_decode_share_report(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_sent = sse_decode_u_32(deserializer);
+    var var_already = sse_decode_u_32(deserializer);
+    var var_failed = sse_decode_u_32(deserializer);
+    var var_cancelled = sse_decode_bool(deserializer);
+    var var_paths = sse_decode_list_opt_String(deserializer);
+    return ShareReport(
+      sent: var_sent,
+      already: var_already,
+      failed: var_failed,
+      cancelled: var_cancelled,
+      paths: var_paths,
+    );
+  }
+
+  @protected
+  ShareTrack sse_decode_share_track(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_path = sse_decode_String(deserializer);
+    var var_title = sse_decode_String(deserializer);
+    var var_artist = sse_decode_String(deserializer);
+    var var_album = sse_decode_String(deserializer);
+    var var_durationMs = sse_decode_u_64(deserializer);
+    return ShareTrack(
+      path: var_path,
+      title: var_title,
+      artist: var_artist,
+      album: var_album,
+      durationMs: var_durationMs,
     );
   }
 
@@ -1169,9 +2792,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int sse_decode_u_16(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint16();
+  }
+
+  @protected
   int sse_decode_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint32();
+  }
+
+  @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getBigUint64();
   }
 
   @protected
@@ -1189,12 +2824,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt sse_decode_usize(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getBigUint64();
-  }
-
-  @protected
-  int sse_decode_i_32(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return deserializer.buffer.getInt32();
   }
 
   @protected
@@ -1221,6 +2850,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    ShareHost self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as ShareHostImpl).frbInternalSseEncode(move: true),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    ShareJob self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as ShareJobImpl).frbInternalSseEncode(move: true),
+      serializer,
+    );
+  }
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
     AudioEngine self,
     SseSerializer serializer,
@@ -1234,6 +2889,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    ShareHost self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as ShareHostImpl).frbInternalSseEncode(move: false),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    ShareJob self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as ShareJobImpl).frbInternalSseEncode(move: false),
+      serializer,
+    );
+  }
+
+  @protected
+  void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioEngine(
     AudioEngine self,
     SseSerializer serializer,
@@ -1241,6 +2922,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
       (self as AudioEngineImpl).frbInternalSseEncode(move: null),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareHost(
+    ShareHost self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as ShareHostImpl).frbInternalSseEncode(move: null),
+      serializer,
+    );
+  }
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerShareJob(
+    ShareJob self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+      (self as ShareJobImpl).frbInternalSseEncode(move: null),
       serializer,
     );
   }
@@ -1267,6 +2974,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_pairing_code(
+    PairingCode self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_pairing_code(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_share_device(
+    ShareDevice self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_share_device(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_share_progress(
+    ShareProgress self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_share_progress(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_share_report(
+    ShareReport self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_share_report(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self, serializer);
@@ -1284,6 +3027,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_f_32(double self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putFloat32(self);
+  }
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putInt32(self);
+  }
+
+  @protected
+  void sse_encode_job_phase(JobPhase self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_job_status(JobStatus self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_job_phase(self.phase, serializer);
+    sse_encode_opt_String(self.peer, serializer);
+    sse_encode_opt_String(self.codeError, serializer);
+    sse_encode_u_8(self.percent, serializer);
+    sse_encode_u_32(self.index, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_u_32(self.filesDone, serializer);
+    sse_encode_u_32(self.files, serializer);
+    sse_encode_u_64(self.bytesDone, serializer);
+    sse_encode_u_64(self.bytes, serializer);
+    sse_encode_u_32(self.sent, serializer);
+    sse_encode_u_32(self.already, serializer);
+    sse_encode_u_32(self.failed, serializer);
+    sse_encode_list_opt_String(self.paths, serializer);
+    sse_encode_opt_String(self.errorKind, serializer);
+    sse_encode_opt_String(self.errorMessage, serializer);
+  }
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_String(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_opt_String(
+    List<String?> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_opt_String(item, serializer);
+    }
   }
 
   @protected
@@ -1316,6 +3113,66 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putUint8List(self);
+  }
+
+  @protected
+  void sse_encode_list_share_device(
+    List<ShareDevice> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_share_device(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_share_event(
+    List<ShareEvent> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_share_event(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_share_item(
+    List<ShareItem> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_share_item(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_share_known(
+    List<ShareKnown> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_share_known(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_share_track(
+    List<ShareTrack> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_share_track(item, serializer);
+    }
   }
 
   @protected
@@ -1354,6 +3211,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_pairing_code(
+    PairingCode? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_pairing_code(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_share_device(
+    ShareDevice? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_share_device(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_share_progress(
+    ShareProgress? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_share_progress(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_share_report(
+    ShareReport? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_share_report(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -1377,6 +3286,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_pairing_code(PairingCode self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.code, serializer);
+    sse_encode_u_32(self.secondsLeft, serializer);
+  }
+
+  @protected
   void sse_encode_player_status(PlayerStatus self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_String(self.path, serializer);
@@ -1385,6 +3301,96 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.playing, serializer);
     sse_encode_u_32(self.completed, serializer);
     sse_encode_opt_String(self.error, serializer);
+  }
+
+  @protected
+  void sse_encode_share_device(ShareDevice self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.shortId, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.os, serializer);
+    sse_encode_bool(self.autoAccept, serializer);
+  }
+
+  @protected
+  void sse_encode_share_event(ShareEvent self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_share_event_kind(self.kind, serializer);
+    sse_encode_u_64(self.id, serializer);
+    sse_encode_opt_box_autoadd_share_device(self.device, serializer);
+    sse_encode_opt_String(self.playlist, serializer);
+    sse_encode_list_share_item(self.items, serializer);
+    sse_encode_u_64(self.bytes, serializer);
+    sse_encode_bool(self.needsAnswer, serializer);
+    sse_encode_opt_box_autoadd_share_progress(self.progress, serializer);
+    sse_encode_u_32(self.index, serializer);
+    sse_encode_opt_String(self.path, serializer);
+    sse_encode_opt_box_autoadd_share_report(self.report, serializer);
+    sse_encode_opt_String(self.error, serializer);
+    sse_encode_opt_String(self.errorKind, serializer);
+    sse_encode_opt_String(self.url, serializer);
+  }
+
+  @protected
+  void sse_encode_share_event_kind(
+    ShareEventKind self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_share_item(ShareItem self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.fileName, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.artist, serializer);
+    sse_encode_u_64(self.size, serializer);
+    sse_encode_u_64(self.durationMs, serializer);
+    sse_encode_opt_list_prim_u_8_strict(self.cover, serializer);
+    sse_encode_bool(self.have, serializer);
+  }
+
+  @protected
+  void sse_encode_share_known(ShareKnown self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.path, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.artist, serializer);
+    sse_encode_u_64(self.durationMs, serializer);
+  }
+
+  @protected
+  void sse_encode_share_progress(ShareProgress self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.index, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_u_32(self.filesDone, serializer);
+    sse_encode_u_32(self.files, serializer);
+    sse_encode_u_64(self.bytesDone, serializer);
+    sse_encode_u_64(self.bytes, serializer);
+  }
+
+  @protected
+  void sse_encode_share_report(ShareReport self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.sent, serializer);
+    sse_encode_u_32(self.already, serializer);
+    sse_encode_u_32(self.failed, serializer);
+    sse_encode_bool(self.cancelled, serializer);
+    sse_encode_list_opt_String(self.paths, serializer);
+  }
+
+  @protected
+  void sse_encode_share_track(ShareTrack self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.path, serializer);
+    sse_encode_String(self.title, serializer);
+    sse_encode_String(self.artist, serializer);
+    sse_encode_String(self.album, serializer);
+    sse_encode_u_64(self.durationMs, serializer);
   }
 
   @protected
@@ -1399,9 +3405,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_u_16(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint16(self);
+  }
+
+  @protected
   void sse_encode_u_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint32(self);
+  }
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putBigUint64(self);
   }
 
   @protected
@@ -1419,12 +3437,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_usize(BigInt self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putBigUint64(self);
-  }
-
-  @protected
-  void sse_encode_i_32(int self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    serializer.buffer.putInt32(self);
   }
 }
 
@@ -1487,4 +3499,109 @@ class AudioEngineImpl extends RustOpaque implements AudioEngine {
   /// The last `count` mono samples played, -1.0 to 1.0 (oscilloscope).
   Float32List waveform({required int count}) => RustLib.instance.api
       .crateApiPlayerAudioEngineWaveform(that: this, count: count);
+}
+
+@sealed
+class ShareHostImpl extends RustOpaque implements ShareHost {
+  // Not to be used by end users
+  ShareHostImpl.frbInternalDcoDecode(List<dynamic> wire)
+    : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  ShareHostImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+    : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        RustLib.instance.api.rust_arc_increment_strong_count_ShareHost,
+    rustArcDecrementStrongCount:
+        RustLib.instance.api.rust_arc_decrement_strong_count_ShareHost,
+    rustArcDecrementStrongCountPtr:
+        RustLib.instance.api.rust_arc_decrement_strong_count_ShareHostPtr,
+  );
+
+  void answer({
+    required BigInt id,
+    required bool accept,
+    required bool always,
+  }) => RustLib.instance.api.crateApiShareShareHostAnswer(
+    that: this,
+    id: id,
+    accept: accept,
+    always: always,
+  );
+
+  void cancel({required BigInt id}) =>
+      RustLib.instance.api.crateApiShareShareHostCancel(that: this, id: id);
+
+  void closePairing() =>
+      RustLib.instance.api.crateApiShareShareHostClosePairing(that: this);
+
+  List<ShareDevice> devices() =>
+      RustLib.instance.api.crateApiShareShareHostDevices(that: this);
+
+  void forget({required String id}) =>
+      RustLib.instance.api.crateApiShareShareHostForget(that: this, id: id);
+
+  /// Opens pairing mode (2 minutes) and returns its code.
+  String openPairing() =>
+      RustLib.instance.api.crateApiShareShareHostOpenPairing(that: this);
+
+  /// The code shown and the time left, while pairing mode is open.
+  PairingCode? pairing() =>
+      RustLib.instance.api.crateApiShareShareHostPairing(that: this);
+
+  /// Every event since the last call (Dart polls a few times a second).
+  List<ShareEvent> pollEvents() =>
+      RustLib.instance.api.crateApiShareShareHostPollEvents(that: this);
+
+  int port() => RustLib.instance.api.crateApiShareShareHostPort(that: this);
+
+  bool setAutoAccept({required String id, required bool on_}) => RustLib
+      .instance
+      .api
+      .crateApiShareShareHostSetAutoAccept(that: this, id: id, on_: on_);
+
+  void setEnabled({required bool on_}) => RustLib.instance.api
+      .crateApiShareShareHostSetEnabled(that: this, on_: on_);
+
+  Future<void> setKnown({required List<ShareKnown> tracks}) => RustLib
+      .instance
+      .api
+      .crateApiShareShareHostSetKnown(that: this, tracks: tracks);
+
+  String shortId() =>
+      RustLib.instance.api.crateApiShareShareHostShortId(that: this);
+
+  void stop() => RustLib.instance.api.crateApiShareShareHostStop(that: this);
+}
+
+@sealed
+class ShareJobImpl extends RustOpaque implements ShareJob {
+  // Not to be used by end users
+  ShareJobImpl.frbInternalDcoDecode(List<dynamic> wire)
+    : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  ShareJobImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+    : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        RustLib.instance.api.rust_arc_increment_strong_count_ShareJob,
+    rustArcDecrementStrongCount:
+        RustLib.instance.api.rust_arc_decrement_strong_count_ShareJob,
+    rustArcDecrementStrongCountPtr:
+        RustLib.instance.api.rust_arc_decrement_strong_count_ShareJobPtr,
+  );
+
+  /// Stops at once (the other side deletes the partial file).
+  void cancel() => RustLib.instance.api.crateApiShareShareJobCancel(that: this);
+
+  JobStatus status() =>
+      RustLib.instance.api.crateApiShareShareJobStatus(that: this);
+
+  /// The code shown on the other device (phase `NeedsCode`).
+  void submitCode({required String code}) => RustLib.instance.api
+      .crateApiShareShareJobSubmitCode(that: this, code: code);
 }

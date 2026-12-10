@@ -11,10 +11,11 @@
 		<string>audio</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>thigh-high trouve les diffusions, les jams et ton PC sur le Wi-Fi.</string>
+	<string>thigh-high trouve tes appareils sur le Wi-Fi pour échanger des morceaux, et les diffusions et les jams.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_thighhigh._tcp</string>
+		<string>_thighhigh-share._tcp</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
