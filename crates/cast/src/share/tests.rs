@@ -319,6 +319,47 @@ fn relays_a_download() {
     assert!(s.host.devices()[0].auto_accept);
 }
 
+/// Pairs through a request: no pairing mode opened beforehand.
+fn request(s: &Setup, accept: bool) -> Result<Link, Error> {
+    let host = s.host.clone();
+    let codes = thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            match host.wait_event(Duration::from_millis(100)) {
+                Some(HostEvent::PairRequest { id, name, os }) => {
+                    assert_eq!((name.as_str(), os), ("Pixel de test", Os::Android));
+                    host.answer(id, accept, false);
+                    if !accept {
+                        return None;
+                    }
+                }
+                Some(HostEvent::PairingOpened { code }) => return Some(code),
+                _ => {}
+            }
+        }
+        None
+    });
+    let connected = connect(s, Intent::Pair);
+    let code = codes.join().unwrap();
+    match connected? {
+        Connected::NeedsCode(pending) => pending.pair(&code.expect("a code is shown")),
+        Connected::Ready(link) => Ok(link),
+    }
+}
+
+#[test]
+fn pairs_by_request() {
+    let s = setup("request", false);
+    assert!(matches!(request(&s, false), Err(Error::Declined)));
+    assert!(s.host.devices().is_empty());
+    let link = request(&s, true).unwrap();
+    assert_eq!(link.peer().name, "PC de test");
+    link.close();
+    assert_eq!(s.host.devices().len(), 1);
+    // Already paired: nothing to ask.
+    assert!(matches!(connect(&s, Intent::Pair), Ok(Connected::Ready(_))));
+}
+
 #[test]
 fn relay_needs_a_relaying_host() {
     let s = setup("norelay", false);

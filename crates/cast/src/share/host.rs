@@ -80,6 +80,18 @@ pub enum HostEvent {
     Paired(Device),
     /// Pairing mode ended without a device.
     PairingClosed,
+    /// An unpaired device asks to pair: show the prompt, then
+    /// [`Host::answer`] (`always` is ignored). Accepted, pairing mode opens
+    /// and [`HostEvent::PairingOpened`] follows with the code to show.
+    PairRequest {
+        id: u64,
+        name: String,
+        os: Os,
+    },
+    /// Pairing mode opened after an accepted [`HostEvent::PairRequest`].
+    PairingOpened {
+        code: String,
+    },
     Offer(Offer),
     /// Drop the prompt of this offer or relay: nobody answered in time,
     /// or the other device gave up.
@@ -163,6 +175,16 @@ impl Shared {
 
     fn cancelled(&self, id: u64) -> bool {
         self.stopped.load(Ordering::Relaxed) || self.cancels.lock().unwrap().contains(&id)
+    }
+
+    fn open_pairing(&self) -> String {
+        let code = pairing::new_code();
+        *self.pairing.lock().unwrap() = Some(PairingMode {
+            code: code.clone(),
+            until: Instant::now() + PAIRING_WINDOW,
+            wrong: 0,
+        });
+        code
     }
 
     fn pairing_open(&self) -> bool {
@@ -268,13 +290,7 @@ impl Host {
     /// Opens pairing mode for [`PAIRING_WINDOW`] and returns its code
     /// (a new one each time). Announce `pair=1` meanwhile.
     pub fn open_pairing(&self) -> String {
-        let code = pairing::new_code();
-        *self.shared.pairing.lock().unwrap() = Some(PairingMode {
-            code: code.clone(),
-            until: Instant::now() + PAIRING_WINDOW,
-            wrong: 0,
-        });
-        code
+        self.shared.open_pairing()
     }
 
     pub fn close_pairing(&self) {
@@ -430,7 +446,15 @@ fn serve(shared: &Shared, stream: TcpStream) -> io::Result<()> {
         Some(_) if knows_you => shared.devices.remember(&fingerprint, &name, os)?,
         _ => {
             if !shared.pairing_open() {
-                return reject(&mut tls, Reject::NotPaired);
+                if intent != Intent::Pair {
+                    return reject(&mut tls, Reject::NotPaired);
+                }
+                match pair_request(shared, &mut tls, &name, os)? {
+                    Consent::Yes => {}
+                    Consent::No => return reject(&mut tls, Reject::Declined),
+                    Consent::Timeout => return reject(&mut tls, Reject::Timeout),
+                    Consent::Gone => return Ok(()),
+                }
             }
             if !pair(shared, &mut tls)? {
                 return Ok(());
@@ -560,10 +584,38 @@ fn expect_answer(shared: &Shared, id: u64) -> Receiver<(bool, bool)> {
 
 /// Waits for the owner's answer; `alive` is called every half second and
 /// returns false once the other side is gone.
+/// Asks the owner whether this unpaired device may pair; once accepted,
+/// pairing mode is open (with a new code) for the code exchange.
+fn pair_request(shared: &Shared, tls: &mut Tls, name: &str, os: Os) -> io::Result<Consent> {
+    if shared
+        .busy
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
+        .is_err()
+    {
+        reject(tls, Reject::Busy)?;
+        return Ok(Consent::Gone);
+    }
+    let id = shared.next_id.fetch_add(1, Ordering::Relaxed);
+    let answer = expect_answer(shared, id);
+    shared.emit(HostEvent::PairRequest {
+        id,
+        name: name.to_string(),
+        os,
+    });
+    let sock = tls.sock.try_clone()?;
+    let result = consent(shared, id, None, answer, &mut || still_there(&sock));
+    shared.busy.store(false, Ordering::Release);
+    if matches!(result, Consent::Yes) {
+        let code = shared.open_pairing();
+        shared.emit(HostEvent::PairingOpened { code });
+    }
+    Ok(result)
+}
+
 fn consent(
     shared: &Shared,
     id: u64,
-    device: &Device,
+    device: Option<&Device>,
     answer: Receiver<(bool, bool)>,
     alive: &mut dyn FnMut() -> bool,
 ) -> Consent {
@@ -571,7 +623,7 @@ fn consent(
     let result = loop {
         match answer.recv_timeout(Duration::from_millis(500)) {
             Ok((true, always)) => {
-                if always {
+                if let (true, Some(device)) = (always, device) {
                     let _ = shared.devices.set_auto_accept(&device.id, true);
                 }
                 break Consent::Yes;
@@ -659,7 +711,9 @@ fn receive(
         Decision::Accepted
     } else {
         let sock = tls.sock.try_clone()?;
-        match consent(shared, id, &device, answer, &mut || still_there(&sock)) {
+        match consent(shared, id, Some(&device), answer, &mut || {
+            still_there(&sock)
+        }) {
             Consent::Yes => Decision::Accepted,
             Consent::No => Decision::Declined,
             Consent::Timeout => Decision::Timeout,
@@ -737,7 +791,7 @@ fn relay(shared: &Shared, tls: &mut Tls, id: u64, device: Device, url: String) -
     if !device.auto_accept {
         wire::write(tls, &Message::RelayStatus(RelayState::Waiting))?;
         let mut last = Instant::now();
-        let answer = consent(shared, id, &device, answer, &mut || {
+        let answer = consent(shared, id, Some(&device), answer, &mut || {
             // Writing is how a departure shows here.
             if last.elapsed() < RELAY_KEEPALIVE {
                 return true;
