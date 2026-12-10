@@ -64,7 +64,7 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn unhex(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) {
         return None;
     }
@@ -85,12 +85,12 @@ fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// One line per entry: two hex fields and an optional name.
-struct Lines {
-    path: PathBuf,
+pub(crate) struct Lines {
+    pub(crate) path: PathBuf,
 }
 
 impl Lines {
-    fn read(&self) -> Vec<(Vec<u8>, Vec<u8>, String)> {
+    pub(crate) fn read(&self) -> Vec<(Vec<u8>, Vec<u8>, String)> {
         let Ok(text) = fs::read_to_string(&self.path) else {
             return Vec::new();
         };
@@ -104,7 +104,7 @@ impl Lines {
             .collect()
     }
 
-    fn write(&self, entries: &[(Vec<u8>, Vec<u8>, String)]) -> io::Result<()> {
+    pub(crate) fn write(&self, entries: &[(Vec<u8>, Vec<u8>, String)]) -> io::Result<()> {
         if let Some(dir) = self.path.parent() {
             fs::create_dir_all(dir)?;
         }

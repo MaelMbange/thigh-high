@@ -21,7 +21,7 @@ pub const JAM_CONTROL: u32 = u32::MAX;
 pub const JAM_CHUNK: usize = 512 * 1024;
 
 /// Larger messages are refused (a cover is resized well below this).
-const MAX_MESSAGE: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_MESSAGE: usize = 2 * 1024 * 1024;
 
 /// What the broadcaster shares about the music being played.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -166,33 +166,33 @@ impl Reject {
     }
 }
 
-fn invalid(what: &str) -> io::Error {
+pub(crate) fn invalid(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what.to_string())
 }
 
-struct Out(Vec<u8>);
+pub(crate) struct Out(pub(crate) Vec<u8>);
 
 impl Out {
-    fn u8(&mut self, v: u8) {
+    pub(crate) fn u8(&mut self, v: u8) {
         self.0.push(v);
     }
-    fn u16(&mut self, v: u16) {
+    pub(crate) fn u16(&mut self, v: u16) {
         self.0.extend_from_slice(&v.to_be_bytes());
     }
-    fn u32(&mut self, v: u32) {
+    pub(crate) fn u32(&mut self, v: u32) {
         self.0.extend_from_slice(&v.to_be_bytes());
     }
-    fn u64(&mut self, v: u64) {
+    pub(crate) fn u64(&mut self, v: u64) {
         self.0.extend_from_slice(&v.to_be_bytes());
     }
-    fn bytes(&mut self, v: &[u8]) {
+    pub(crate) fn bytes(&mut self, v: &[u8]) {
         self.u32(v.len() as u32);
         self.0.extend_from_slice(v);
     }
-    fn str(&mut self, v: &str) {
+    pub(crate) fn str(&mut self, v: &str) {
         self.bytes(v.as_bytes());
     }
-    fn opt_bytes(&mut self, v: Option<&[u8]>) {
+    pub(crate) fn opt_bytes(&mut self, v: Option<&[u8]>) {
         match v {
             Some(v) => {
                 self.u8(1);
@@ -203,10 +203,10 @@ impl Out {
     }
 }
 
-struct In<'a>(&'a [u8]);
+pub(crate) struct In<'a>(pub(crate) &'a [u8]);
 
 impl In<'_> {
-    fn take(&mut self, n: usize) -> io::Result<&[u8]> {
+    pub(crate) fn take(&mut self, n: usize) -> io::Result<&[u8]> {
         if self.0.len() < n {
             return Err(invalid("message too short"));
         }
@@ -214,29 +214,29 @@ impl In<'_> {
         self.0 = rest;
         Ok(head)
     }
-    fn u8(&mut self) -> io::Result<u8> {
+    pub(crate) fn u8(&mut self) -> io::Result<u8> {
         Ok(self.take(1)?[0])
     }
-    fn u16(&mut self) -> io::Result<u16> {
+    pub(crate) fn u16(&mut self) -> io::Result<u16> {
         Ok(u16::from_be_bytes(self.take(2)?.try_into().unwrap()))
     }
-    fn u32(&mut self) -> io::Result<u32> {
+    pub(crate) fn u32(&mut self) -> io::Result<u32> {
         Ok(u32::from_be_bytes(self.take(4)?.try_into().unwrap()))
     }
-    fn u64(&mut self) -> io::Result<u64> {
+    pub(crate) fn u64(&mut self) -> io::Result<u64> {
         Ok(u64::from_be_bytes(self.take(8)?.try_into().unwrap()))
     }
-    fn arr32(&mut self) -> io::Result<[u8; 32]> {
+    pub(crate) fn arr32(&mut self) -> io::Result<[u8; 32]> {
         Ok(self.take(32)?.try_into().unwrap())
     }
-    fn bytes(&mut self) -> io::Result<Vec<u8>> {
+    pub(crate) fn bytes(&mut self) -> io::Result<Vec<u8>> {
         let n = self.u32()? as usize;
         Ok(self.take(n)?.to_vec())
     }
-    fn str(&mut self) -> io::Result<String> {
+    pub(crate) fn str(&mut self) -> io::Result<String> {
         String::from_utf8(self.bytes()?).map_err(|_| invalid("text is not UTF-8"))
     }
-    fn opt_bytes(&mut self) -> io::Result<Option<Vec<u8>>> {
+    pub(crate) fn opt_bytes(&mut self) -> io::Result<Option<Vec<u8>>> {
         Ok(match self.u8()? {
             0 => None,
             _ => Some(self.bytes()?),

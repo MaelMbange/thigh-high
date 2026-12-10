@@ -13,6 +13,7 @@ mod identity;
 pub mod jam;
 pub mod lyrics;
 mod pairing;
+pub mod share;
 mod tls;
 pub mod wire;
 

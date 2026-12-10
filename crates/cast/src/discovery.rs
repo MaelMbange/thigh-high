@@ -125,7 +125,7 @@ impl Browser {
 }
 
 /// This device's IPv4 addresses with their netmask.
-fn local_networks() -> Vec<(Ipv4Addr, Ipv4Addr)> {
+pub(crate) fn local_networks() -> Vec<(Ipv4Addr, Ipv4Addr)> {
     if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
@@ -136,7 +136,7 @@ fn local_networks() -> Vec<(Ipv4Addr, Ipv4Addr)> {
         .collect()
 }
 
-fn same_network((ip, mask): &(Ipv4Addr, Ipv4Addr), other: &Ipv4Addr) -> bool {
+pub(crate) fn same_network((ip, mask): &(Ipv4Addr, Ipv4Addr), other: &Ipv4Addr) -> bool {
     let mask = u32::from(*mask);
     u32::from(*ip) & mask == u32::from(*other) & mask
 }
