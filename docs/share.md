@@ -241,7 +241,8 @@ send them together, wherever they come from):
   (checkboxes, top bar "N sélectionnés", "Tout sélectionner", ✕ to leave,
   "Envoyer vers…" button). iOS: a "Sélectionner" button in the navigation
   bar of Tout and of a playlist, checked circles, bottom bar "Envoyer
-  vers…". A selection is sent without a playlist name.
+  vers…". Also available with an active filter; no long-press. A
+  selection is sent without a playlist name.
 - Track menu: "Envoyer vers…" (that track alone).
 - Playlist menu: "Envoyer la playlist" on Android **and iOS**; only this
   one sends the playlist name.
