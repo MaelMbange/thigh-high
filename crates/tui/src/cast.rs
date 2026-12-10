@@ -86,7 +86,8 @@ fn embedded_lyrics(path: &Path) -> Option<String> {
 pub enum Cast {
     /// Choosing between broadcasting and listening.
     Menu {
-        listen: bool,
+        /// The highlighted choice: one of `app::MENU_*`.
+        choice: u8,
     },
     Broadcasting(Broadcast),
     Browsing(Browse),

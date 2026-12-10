@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
+use std::time::Instant;
 
 use color_eyre::Result;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -14,6 +15,7 @@ use crate::filter::{self, Field, Filter};
 use crate::genre::{self, Job};
 use crate::library::{self, Track};
 use crate::player::Player;
+use crate::share::{self, Incoming, Outgoing, Share, ShareEvent, View};
 use crate::tools::{self, Tools};
 use crate::visualizer::{Mode, Spectrum};
 
@@ -25,9 +27,19 @@ pub enum Focus {
     Filter,
     /// Asking whether to delete a track.
     ConfirmDelete,
-    /// The broadcast dialog (Broadcast / Listen) is open.
+    /// The broadcast dialog (Broadcast / Listen / Devices) is open.
     Cast,
+    /// Sending tracks (Send to…) or the Devices screen.
+    Share,
 }
+
+/// Keys pressed this soon after a consent prompt appears are ignored.
+const PROMPT_GRACE: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// The choices of the local network menu (`c`).
+pub const MENU_BROADCAST: u8 = 0;
+pub const MENU_LISTEN: u8 = 1;
+pub const MENU_DEVICES: u8 = 2;
 
 /// What happens when a track ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -101,6 +113,7 @@ pub enum AppEvent {
         result: Result<Option<String>, String>,
     },
     Cast(CastEvent),
+    Share(ShareEvent),
 }
 
 pub enum ToolsState {
@@ -128,6 +141,14 @@ pub struct App {
     pub confirm: Option<ConfirmDelete>,
     /// Broadcasting or listening on the local network, or choosing to.
     pub cast: Option<Cast>,
+    /// Receiving from paired devices, and what the network shows.
+    pub share: Share,
+    /// Sending tracks or the Devices screen.
+    pub share_view: Option<View>,
+    /// What another device asks or sends, shown over everything.
+    pub incoming: Option<Incoming>,
+    /// Tracks marked with `m`, sent together with `e`.
+    pub marked: HashSet<PathBuf>,
     pub repeat: Repeat,
     /// Selection within `visible`.
     pub list_state: ListState,
@@ -173,7 +194,7 @@ impl App {
             ),
             Err(err) => (None, format!("No audio output available: {err}")),
         };
-        let app = Self {
+        let mut app = Self {
             should_quit: false,
             focus: Focus::Library,
             url_input: String::new(),
@@ -185,6 +206,10 @@ impl App {
             picker: None,
             confirm: None,
             cast: None,
+            share: Share::new(),
+            share_view: None,
+            incoming: None,
+            marked: HashSet::new(),
             repeat: Repeat::default(),
             list_state,
             now_playing: None,
@@ -204,6 +229,7 @@ impl App {
             rx,
         };
         app.prepare_tools();
+        app.start_receiving();
         Ok(app)
     }
 
@@ -232,6 +258,7 @@ impl App {
                     self.genre_jobs =
                         Some(genre::spawn_worker(tools.ffmpeg.clone(), self.tx.clone()));
                     self.tools = ToolsState::Ready(tools);
+                    self.share.set_relay(true);
                     for url in std::mem::take(&mut self.queued) {
                         self.start_download(url);
                     }
@@ -249,8 +276,18 @@ impl App {
                     if let Some(d) = self.download_mut(id) {
                         d.percent = percent;
                     }
+                    if let (Some(relay), Some(host)) =
+                        (self.share.relays.get(&id), &self.share.host)
+                    {
+                        host.relay_progress(*relay, percent.clamp(0.0, 100.0) as u8);
+                    }
                 }
                 AppEvent::DownloadDone { id, path } => {
+                    if let (Some(relay), Some(host)) =
+                        (self.share.relays.remove(&id), &self.share.host)
+                    {
+                        host.relay_done(relay, Ok(share::relayed_track(path.clone())));
+                    }
                     let label = self.finish_download(id);
                     self.refresh_library();
                     self.select_path(&path);
@@ -258,19 +295,30 @@ impl App {
                     self.analyze_genre(&path);
                 }
                 AppEvent::DownloadFailed { id, error } => {
+                    if let (Some(relay), Some(host)) =
+                        (self.share.relays.remove(&id), &self.share.host)
+                    {
+                        host.relay_done(relay, Err(error.clone()));
+                    }
                     let label = self.finish_download(id);
                     self.status = format!("Download failed ({label}): {error}");
                 }
                 AppEvent::GenreDetected { path, result } => self.genre_detected(path, result),
                 AppEvent::Cast(event) => self.cast_event(event),
+                AppEvent::Share(event) => self.share_event(event),
             }
         }
         self.update_cast();
+        self.update_share();
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.should_quit = true;
+            return;
+        }
+        if self.incoming.is_some() {
+            self.handle_incoming_key(key);
             return;
         }
         match self.focus {
@@ -279,6 +327,7 @@ impl App {
             Focus::Filter => self.handle_picker_key(key),
             Focus::ConfirmDelete => self.handle_confirm_key(key),
             Focus::Cast => self.handle_cast_key(key),
+            Focus::Share => self.handle_share_key(key),
         }
     }
 
@@ -321,10 +370,19 @@ impl App {
             KeyCode::Char('d') | KeyCode::Delete => self.ask_delete(),
             KeyCode::Char('c') => {
                 if self.cast.is_none() {
-                    self.cast = Some(Cast::Menu { listen: false });
+                    self.cast = Some(Cast::Menu {
+                        choice: MENU_BROADCAST,
+                    });
                 }
                 self.focus = Focus::Cast;
             }
+            KeyCode::Char('m') => self.toggle_mark(),
+            KeyCode::Char('M') => {
+                self.marked.clear();
+                self.status = "Marks cleared".into();
+            }
+            KeyCode::Char('e') => self.send_marked(),
+            KeyCode::Char('E') => self.send_shown(),
             KeyCode::Char('v') => {
                 self.visual = self.visual.next();
                 self.status = format!("Animation: {}", self.visual.label());
@@ -640,6 +698,7 @@ impl App {
     /// Stops playback and writes any genre still waiting on the playing file.
     pub fn shut_down(&mut self) {
         self.stop();
+        self.share.stop();
     }
 
     fn seek_by(&mut self, seconds: i64) {
@@ -760,6 +819,10 @@ impl App {
                 }
                 self.tracks = tracks;
                 self.update_visible();
+                // Marks of tracks that are gone go with them.
+                let paths: HashSet<&PathBuf> = self.tracks.iter().map(|t| &t.path).collect();
+                self.marked.retain(|p| paths.contains(p));
+                self.share.set_known(&self.tracks);
                 if self.list_state.selected().is_none() && !self.visible.is_empty() {
                     self.list_state.select(Some(0));
                 }
@@ -822,17 +885,19 @@ impl App {
             return;
         };
         match state {
-            Cast::Menu { listen } => match key.code {
-                KeyCode::Left
-                | KeyCode::Right
-                | KeyCode::Tab
-                | KeyCode::BackTab
-                | KeyCode::Char('h')
-                | KeyCode::Char('l') => *listen = !*listen,
+            Cast::Menu { choice } => match key.code {
+                KeyCode::Right | KeyCode::Tab | KeyCode::Char('l') => *choice = (*choice + 1) % 3,
+                KeyCode::Left | KeyCode::BackTab | KeyCode::Char('h') => {
+                    *choice = (*choice + 2) % 3
+                }
                 KeyCode::Char('b') => self.start_broadcast(),
                 KeyCode::Char('s') => self.start_browsing(),
-                KeyCode::Enter if *listen => self.start_browsing(),
-                KeyCode::Enter => self.start_broadcast(),
+                KeyCode::Char('a') => self.open_devices(),
+                KeyCode::Enter => match *choice {
+                    MENU_LISTEN => self.start_browsing(),
+                    MENU_DEVICES => self.open_devices(),
+                    _ => self.start_broadcast(),
+                },
                 KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('c') => self.close_cast_dialog(),
                 _ => {}
             },
@@ -856,10 +921,13 @@ impl App {
                     if let Some(player) = &self.player {
                         player.set_cast(None);
                     }
-                    self.cast = Some(Cast::Menu { listen: false });
+                    self.cast = Some(Cast::Menu {
+                        choice: MENU_BROADCAST,
+                    });
                     self.status = "Broadcast stopped".into();
                 }
                 KeyCode::Char(' ') => self.toggle_pause(),
+                KeyCode::Char('a') => self.open_devices(),
                 KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('c') => self.close_cast_dialog(),
                 _ => {}
             },
@@ -881,7 +949,11 @@ impl App {
                         ));
                     }
                 }
-                KeyCode::Esc | KeyCode::Char('q') => self.cast = Some(Cast::Menu { listen: true }),
+                KeyCode::Esc | KeyCode::Char('q') => {
+                    self.cast = Some(Cast::Menu {
+                        choice: MENU_LISTEN,
+                    })
+                }
                 _ => {}
             },
             Cast::Connecting { closer, .. } => {
@@ -889,7 +961,9 @@ impl App {
                     if let Some(closer) = closer {
                         closer.close();
                     }
-                    self.cast = Some(Cast::Menu { listen: true });
+                    self.cast = Some(Cast::Menu {
+                        choice: MENU_LISTEN,
+                    });
                 }
             }
             Cast::AskingCode(ask) => match key.code {
@@ -908,7 +982,11 @@ impl App {
                         channel: ask.channel,
                     });
                 }
-                KeyCode::Esc => self.cast = Some(Cast::Menu { listen: true }),
+                KeyCode::Esc => {
+                    self.cast = Some(Cast::Menu {
+                        choice: MENU_LISTEN,
+                    })
+                }
                 _ => {}
             },
             Cast::Listening(listen) => match key.code {
@@ -918,7 +996,9 @@ impl App {
                         player.stop();
                     }
                     self.palette = Palette::default();
-                    self.cast = Some(Cast::Menu { listen: true });
+                    self.cast = Some(Cast::Menu {
+                        choice: MENU_LISTEN,
+                    });
                     self.status = "Stopped listening".into();
                 }
                 KeyCode::Char(' ') => {
@@ -948,6 +1028,7 @@ impl App {
                     let channel = listen.channel_after(step);
                     self.tune(channel);
                 }
+                KeyCode::Char('a') => self.open_devices(),
                 KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('c') => self.close_cast_dialog(),
                 _ => {}
             },
@@ -1148,6 +1229,578 @@ impl App {
         }
     }
 
+    // ---- Sharing tracks with paired devices (docs/share.md) ----
+
+    fn start_receiving(&mut self) {
+        self.share.start(&self.music_dir);
+        self.share.set_known(&self.tracks);
+        if let Some(err) = &self.share.error {
+            self.status = format!("Devices: {err}");
+        }
+    }
+
+    /// The track under the cursor.
+    fn selected_track(&self) -> Option<&Track> {
+        self.list_state
+            .selected()
+            .and_then(|i| self.visible.get(i))
+            .map(|&i| &self.tracks[i])
+    }
+
+    /// `m`: marks or unmarks the selected track, then moves down.
+    fn toggle_mark(&mut self) {
+        let Some(path) = self.selected_track().map(|t| t.path.clone()) else {
+            return;
+        };
+        if !self.marked.remove(&path) {
+            self.marked.insert(path);
+        }
+        self.list_state.select_next();
+    }
+
+    /// `e`: sends the marked tracks, or the selected one if none is marked.
+    fn send_marked(&mut self) {
+        let marked: Vec<Track> = self
+            .tracks
+            .iter()
+            .filter(|t| self.marked.contains(&t.path))
+            .cloned()
+            .collect();
+        if !marked.is_empty() {
+            self.open_send_to(Outgoing::new(marked, true));
+        } else if let Some(track) = self.selected_track().cloned() {
+            self.open_send_to(Outgoing::new(vec![track], false));
+        }
+    }
+
+    /// `E`: sends every track shown (the filtered list).
+    fn send_shown(&mut self) {
+        let shown: Vec<Track> = self
+            .visible
+            .iter()
+            .map(|&i| self.tracks[i].clone())
+            .collect();
+        if !shown.is_empty() {
+            self.open_send_to(Outgoing::new(shown, false));
+        }
+    }
+
+    fn open_send_to(&mut self, out: Outgoing) {
+        if out.tracks.len() > thigh_high_cast::share::MAX_ITEMS {
+            self.status = "Too many tracks (500 at most) or file too big.".into();
+            return;
+        }
+        self.share.browse();
+        self.share.refresh();
+        self.share_view = Some(View::SendTo(share::SendTo::new(out, None)));
+        self.focus = Focus::Share;
+    }
+
+    fn open_devices(&mut self) {
+        if matches!(self.cast, Some(Cast::Menu { .. })) {
+            self.cast = Some(Cast::Menu {
+                choice: MENU_DEVICES,
+            });
+        }
+        self.share_view = Some(View::Devices(share::DevicesView {
+            state: ListState::default().with_selected(Some(0)),
+        }));
+        self.focus = Focus::Share;
+    }
+
+    /// Leaves the share dialogs: back to the network menu if it was open.
+    fn close_share_view(&mut self) {
+        self.share_view = None;
+        self.focus = if self.cast.is_some() {
+            Focus::Cast
+        } else {
+            Focus::Library
+        };
+    }
+
+    fn handle_share_key(&mut self, key: KeyEvent) {
+        let Some(view) = &mut self.share_view else {
+            self.focus = Focus::Library;
+            return;
+        };
+        match view {
+            View::SendTo(send_to) => match key.code {
+                KeyCode::Down | KeyCode::Char('j') => send_to.state.select_next(),
+                KeyCode::Up | KeyCode::Char('k') => send_to.state.select_previous(),
+                KeyCode::Enter => {
+                    let targets = self.share.targets();
+                    let Some(target) = send_to
+                        .state
+                        .selected()
+                        .and_then(|i| targets.get(i.min(targets.len().saturating_sub(1))))
+                    else {
+                        return;
+                    };
+                    if !target.found.compatible {
+                        send_to.error = Some(share::error_text(
+                            &target.found.name,
+                            &thigh_high_cast::share::Error::Protocol,
+                        ));
+                        return;
+                    }
+                    let out = send_to.out.clone();
+                    self.share_view =
+                        Some(share::connect(&target.found, out, None, self.tx.clone()));
+                }
+                KeyCode::Esc | KeyCode::Char('q') => self.close_share_view(),
+                _ => {}
+            },
+            View::Connecting { out, .. } => {
+                if matches!(key.code, KeyCode::Esc | KeyCode::Char('q')) {
+                    // The connection is dropped when its answer comes.
+                    self.share_view = Some(View::SendTo(share::SendTo::new(out.clone(), None)));
+                }
+            }
+            View::Code(entry) => match key.code {
+                KeyCode::Char(c) if c.is_ascii_digit() && entry.input.len() < 6 => {
+                    entry.input.push(c)
+                }
+                KeyCode::Backspace => {
+                    entry.input.pop();
+                }
+                KeyCode::Enter if entry.can_submit() => {
+                    share::submit_code(entry, self.tx.clone());
+                    self.share_view = Some(View::Connecting {
+                        name: entry.name.clone(),
+                        found: entry.found.clone(),
+                        out: entry.out.clone(),
+                        attempt: entry.attempt,
+                        error: None,
+                    });
+                }
+                KeyCode::Esc => {
+                    let out = entry.out.clone();
+                    self.share_view = Some(View::SendTo(share::SendTo::new(out, None)));
+                }
+                _ => {}
+            },
+            View::Sending(sending) => {
+                if matches!(key.code, KeyCode::Esc | KeyCode::Char('q')) {
+                    sending.cancel();
+                }
+            }
+            View::Devices(devices) => {
+                let list = self.share.devices();
+                let selected = devices.state.selected().and_then(|i| list.get(i)).cloned();
+                match key.code {
+                    KeyCode::Down | KeyCode::Char('j') => devices.state.select_next(),
+                    KeyCode::Up | KeyCode::Char('k') => devices.state.select_previous(),
+                    KeyCode::Char('r') | KeyCode::Left | KeyCode::Right => {
+                        let on = !self.share.receive;
+                        self.share.set_receive(on);
+                        self.status = if on {
+                            "Receive tracks: My devices".into()
+                        } else {
+                            "Receive tracks: Off".into()
+                        };
+                    }
+                    KeyCode::Char(' ') => {
+                        if let Some(device) = selected {
+                            let on = !device.auto_accept;
+                            if let Err(err) = self.share.set_auto_accept(&device.id, on) {
+                                self.status = format!("Could not save: {err}");
+                            }
+                        }
+                    }
+                    KeyCode::Char('o') => {
+                        if let Some(device) = selected {
+                            self.status = match self.share.forget(&device.id) {
+                                Ok(()) => format!("{} forgotten", device.name),
+                                Err(err) => format!("Could not forget {}: {err}", device.name),
+                            };
+                        }
+                    }
+                    KeyCode::Char('n') => match self.share.open_pairing() {
+                        Some(_) => self.share_view = Some(View::Pairing),
+                        None => {
+                            self.status = match &self.share.error {
+                                _ if !self.share.receive => {
+                                    "Turn on Receive tracks (r) to pair a device".into()
+                                }
+                                Some(err) => format!("Devices: {err}"),
+                                None => "Still setting up, try again in a moment".into(),
+                            }
+                        }
+                    },
+                    KeyCode::Esc | KeyCode::Char('q') => self.close_share_view(),
+                    _ => {}
+                }
+            }
+            View::Pairing => {
+                if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
+                    self.share.close_pairing();
+                    self.open_devices();
+                }
+            }
+        }
+    }
+
+    fn handle_incoming_key(&mut self, key: KeyEvent) {
+        let Some(host) = &self.share.host else {
+            self.incoming = None;
+            return;
+        };
+        match &mut self.incoming {
+            Some(Incoming::Prompt {
+                offer: share::Offer { id, .. },
+                always,
+                accept,
+                since,
+            })
+            | Some(Incoming::RelayPrompt {
+                ask: share::RelayAsk { id, .. },
+                always,
+                accept,
+                since,
+            }) => {
+                // A key typed just as the prompt appears (in the URL bar, say)
+                // mustn't answer it.
+                if since.elapsed() < PROMPT_GRACE {
+                    return;
+                }
+                let answer = match key.code {
+                    KeyCode::Char('t') => {
+                        *always = !*always;
+                        return;
+                    }
+                    KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::Tab
+                    | KeyCode::BackTab
+                    | KeyCode::Char('h')
+                    | KeyCode::Char('l') => {
+                        *accept = !*accept;
+                        return;
+                    }
+                    KeyCode::Char('y') => true,
+                    KeyCode::Char('n') | KeyCode::Esc => false,
+                    KeyCode::Enter => *accept,
+                    _ => return,
+                };
+                host.answer(*id, answer, answer && *always);
+                if answer {
+                    // An accepted offer goes on as a transfer (Receiving).
+                    if let Some(Incoming::Prompt { offer, .. }) = self.incoming.take() {
+                        self.incoming = Some(Incoming::Receiving {
+                            offer,
+                            progress: None,
+                        });
+                    }
+                } else {
+                    self.incoming = None;
+                    self.status = "Declined".into();
+                }
+            }
+            Some(Incoming::Receiving { offer, .. }) => {
+                if key.code == KeyCode::Esc {
+                    host.cancel(offer.id);
+                }
+            }
+            Some(Incoming::Received { .. }) => {
+                if matches!(key.code, KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q')) {
+                    self.incoming = None;
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Every frame: the receiving side's events, the devices seen, the end
+    /// of pairing mode.
+    fn update_share(&mut self) {
+        self.share.refresh();
+        while let Some(event) = self.share.host.as_ref().and_then(|h| h.poll_event()) {
+            self.host_event(event);
+        }
+        if matches!(self.share_view, Some(View::Pairing))
+            && self.share.host.as_ref().and_then(|h| h.pairing()).is_none()
+        {
+            self.share.pairing_closed();
+            self.open_devices();
+        }
+    }
+
+    fn host_event(&mut self, event: thigh_high_cast::share::HostEvent) {
+        use thigh_high_cast::share::HostEvent;
+        match event {
+            HostEvent::Paired(device) => {
+                self.share.pairing_closed();
+                if matches!(self.share_view, Some(View::Pairing)) {
+                    self.open_devices();
+                }
+                self.status = format!("Paired with {}", device.name);
+            }
+            HostEvent::PairingClosed => self.share.pairing_closed(),
+            HostEvent::Offer(offer) => {
+                self.incoming = Some(if offer.needs_answer {
+                    Incoming::Prompt {
+                        offer,
+                        since: Instant::now(),
+                        always: false,
+                        accept: true,
+                    }
+                } else {
+                    Incoming::Receiving {
+                        offer,
+                        progress: None,
+                    }
+                });
+            }
+            HostEvent::Relay(ask) => {
+                self.share.relay_names.insert(ask.id, ask.from.name.clone());
+                if ask.needs_answer {
+                    self.incoming = Some(Incoming::RelayPrompt {
+                        ask,
+                        since: Instant::now(),
+                        always: false,
+                        accept: true,
+                    });
+                }
+            }
+            HostEvent::PromptClosed { id } => {
+                let name = match &self.incoming {
+                    Some(Incoming::Prompt { offer, .. }) if offer.id == id => {
+                        Some(offer.from.name.clone())
+                    }
+                    Some(Incoming::RelayPrompt { ask, .. }) if ask.id == id => {
+                        Some(ask.from.name.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(name) = name {
+                    self.incoming = None;
+                    self.status = format!("{name}'s request was closed: no answer in time");
+                }
+            }
+            HostEvent::Progress { id, progress } => {
+                if let Some(Incoming::Receiving {
+                    offer,
+                    progress: shown,
+                }) = &mut self.incoming
+                    && offer.id == id
+                {
+                    *shown = Some(progress);
+                }
+            }
+            HostEvent::Received { .. } => {}
+            HostEvent::Finished {
+                id,
+                from,
+                report,
+                error_kind,
+                ..
+            } => {
+                // A received playlist name is ignored here (no playlists).
+                let items = match &self.incoming {
+                    Some(Incoming::Receiving { offer, .. }) if offer.id == id => {
+                        offer.items.clone()
+                    }
+                    _ => Vec::new(),
+                };
+                let titles = items
+                    .iter()
+                    .zip(&report.paths)
+                    .enumerate()
+                    .filter(|(i, (_, path))| {
+                        path.is_some()
+                            && !matches!(&self.incoming, Some(Incoming::Receiving { offer, .. })
+                                if offer.have.get(*i).copied().unwrap_or(false))
+                    })
+                    .map(|(_, (item, _))| (item.title.clone(), item.artist.clone()))
+                    .collect();
+                let received: Vec<PathBuf> = report.paths.iter().flatten().cloned().collect();
+                if report.sent > 0 {
+                    self.refresh_library();
+                    for path in &received {
+                        self.analyze_genre(path);
+                    }
+                }
+                let error = error_kind.map(|kind| share::received_error(&from.name, kind));
+                self.status = format!(
+                    "{} received from {}, {} already here",
+                    report.sent, from.name, report.already
+                );
+                if report.sent == 0 && error.is_none() {
+                    // Nothing new (every track was already here): no dialog.
+                    self.incoming = None;
+                    return;
+                }
+                self.incoming = Some(Incoming::Received {
+                    from: from.name,
+                    report,
+                    titles,
+                    error,
+                });
+            }
+            HostEvent::RelayDownload { id, url } => {
+                let name = self.share.relay_names.get(&id).cloned().unwrap_or_default();
+                let ToolsState::Ready(tools) = &self.tools else {
+                    if let Some(host) = &self.share.host {
+                        host.relay_done(id, Err("yt-dlp isn't ready".into()));
+                    }
+                    return;
+                };
+                let download = self.next_download_id;
+                self.next_download_id += 1;
+                download::start(
+                    download,
+                    url.clone(),
+                    tools,
+                    &self.music_dir,
+                    self.tx.clone(),
+                );
+                self.downloads.push(Download {
+                    id: download,
+                    label: format!("for {name}: {url}"),
+                    percent: 0.0,
+                });
+                self.share.relays.insert(download, id);
+                self.status = format!("Downloading a link for {name}");
+            }
+            HostEvent::RelayFinished {
+                id,
+                error,
+                error_kind,
+            } => {
+                let name = self.share.relay_names.remove(&id).unwrap_or_default();
+                self.status = match (error_kind, error) {
+                    (None, _) => format!("Sent the downloaded track to {name}"),
+                    (Some("failed"), message) => format!(
+                        "Download for {name} failed: {}",
+                        message.unwrap_or_default()
+                    ),
+                    (Some(kind), _) => share::received_error(&name, kind),
+                };
+            }
+        }
+    }
+
+    fn share_event(&mut self, event: ShareEvent) {
+        use thigh_high_cast::share::{Connected, Error};
+        match event {
+            ShareEvent::Connected(attempt, result) => {
+                let Some(View::Connecting {
+                    name,
+                    found,
+                    out,
+                    attempt: current,
+                    error,
+                }) = self.share_view.take()
+                else {
+                    return;
+                };
+                if current != attempt {
+                    self.share_view = Some(View::Connecting {
+                        name,
+                        found,
+                        out,
+                        attempt: current,
+                        error,
+                    });
+                    return;
+                }
+                self.share_view = Some(match *result {
+                    Ok(Connected::Ready(link)) => share::send(link, out, attempt, self.tx.clone()),
+                    Ok(Connected::NeedsCode(pending)) => {
+                        share::ask_code(name, found, out, pending, error, attempt)
+                    }
+                    Err(err) => View::SendTo(share::SendTo::new(
+                        out,
+                        Some(share::error_text(&name, &err)),
+                    )),
+                });
+            }
+            ShareEvent::Paired(attempt, result) => {
+                let Some(View::Connecting {
+                    name,
+                    found,
+                    out,
+                    attempt: current,
+                    error,
+                }) = self.share_view.take()
+                else {
+                    return;
+                };
+                if current != attempt {
+                    self.share_view = Some(View::Connecting {
+                        name,
+                        found,
+                        out,
+                        attempt: current,
+                        error,
+                    });
+                    return;
+                }
+                self.share_view = Some(match *result {
+                    Ok(link) => share::send(link, out, attempt, self.tx.clone()),
+                    // The connection is spent: connect again to ask again.
+                    Err(err @ (Error::WrongCode | Error::CodeChanged)) => share::connect(
+                        &found,
+                        out,
+                        Some(share::error_text(&name, &err)),
+                        self.tx.clone(),
+                    ),
+                    Err(err) => View::SendTo(share::SendTo::new(
+                        out,
+                        Some(share::error_text(&name, &err)),
+                    )),
+                });
+            }
+            ShareEvent::Progress(attempt, progress) => {
+                if let Some(View::Sending(sending)) = &mut self.share_view
+                    && sending.attempt == attempt
+                {
+                    sending.progress = Some(progress);
+                }
+            }
+            ShareEvent::Sent(attempt, result) => {
+                let Some(View::Sending(sending)) = &self.share_view else {
+                    return;
+                };
+                if sending.attempt != attempt {
+                    return;
+                }
+                let Some(View::Sending(sending)) = self.share_view.take() else {
+                    return;
+                };
+                match result {
+                    Ok(report) => {
+                        if sending.out.marked {
+                            self.marked.clear();
+                        }
+                        self.status = match report.already {
+                            0 => format!("Sent {} to {}", tracks(report.sent), sending.name),
+                            n => format!(
+                                "Sent {} to {} · {n} already on {}: not sent again",
+                                tracks(report.sent),
+                                sending.name,
+                                sending.name
+                            ),
+                        };
+                        if report.failed > 0 {
+                            self.status += &format!(" · {} failed", report.failed);
+                        }
+                        self.close_share_view();
+                    }
+                    Err(_) if sending.cancelled => {
+                        self.status = "Sending cancelled.".into();
+                        self.close_share_view();
+                    }
+                    Err(err) => {
+                        let text = share::error_text(&sending.name, &err);
+                        self.share_view =
+                            Some(View::SendTo(share::SendTo::new(sending.out, Some(text))));
+                    }
+                }
+            }
+        }
+    }
+
     pub fn current_track(&self) -> Option<&Track> {
         let playing = self.now_playing.as_ref()?;
         self.tracks.iter().find(|t| &t.path == playing)
@@ -1167,6 +1820,11 @@ fn remove_file(path: &Path) -> std::io::Result<()> {
             result => return result,
         }
     }
+}
+
+/// "1 track", "3 tracks".
+fn tracks(n: usize) -> String {
+    format!("{n} track{}", if n == 1 { "" } else { "s" })
 }
 
 /// Why a connection failed, with a hint when the device can't be reached.

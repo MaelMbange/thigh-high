@@ -8,10 +8,11 @@ use ratatui::widgets::{
     Block, BorderType, Borders, Clear, LineGauge, List, ListItem, Paragraph, Tabs, Wrap,
 };
 
-use crate::app::{App, Focus, Repeat, ToolsState};
+use crate::app::{App, Focus, MENU_BROADCAST, MENU_DEVICES, MENU_LISTEN, Repeat, ToolsState};
 use crate::cast::Cast;
 use crate::cover::Rgb;
 use crate::filter::Field;
+use crate::share::{self, Incoming, View};
 use crate::visualizer;
 
 /// The playing track's cover palette as terminal colors, so the whole UI
@@ -68,7 +69,21 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     draw_downloads(frame, app, downloads_area);
     draw_player(frame, app, player_area);
 
+    // The marks' count sits at the right end of the status line.
+    let marks = match app.marked.len() {
+        0 => String::new(),
+        n => format!("{n} marked · M unmark "),
+    };
+    let [status_area, marks_area] = Layout::horizontal([
+        Constraint::Min(1),
+        Constraint::Length(marks.chars().count() as u16),
+    ])
+    .areas(status_area);
     frame.render_widget(Paragraph::new(app.status.as_str()).dark_gray(), status_area);
+    frame.render_widget(
+        Line::from(marks).fg(colors(app).tertiary).bold(),
+        marks_area,
+    );
     frame.render_widget(Paragraph::new(help).wrap(Wrap { trim: true }), help_area);
 
     if app.confirm.is_some() {
@@ -76,6 +91,12 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
     if app.focus == Focus::Cast {
         draw_cast(frame, app);
+    }
+    if app.focus == Focus::Share {
+        draw_share(frame, app);
+    }
+    if app.incoming.is_some() {
+        draw_incoming(frame, app);
     }
 }
 
@@ -131,19 +152,23 @@ fn draw_cast(frame: &mut Frame, app: &mut App) {
         return;
     };
     let lines: Vec<Line> = match state {
-        Cast::Menu { listen } => vec![
+        Cast::Menu { choice } => vec![
             Line::from(""),
             Line::from("Share your music with devices on this network,"),
             Line::from("or listen to one of them, live like a radio."),
             Line::from(""),
             Line::from(vec![
-                button("Broadcast", !*listen),
-                Span::from("    "),
-                button("Listen", *listen),
+                button("Broadcast", *choice == MENU_BROADCAST),
+                Span::from("  "),
+                button("Listen", *choice == MENU_LISTEN),
+                Span::from("  "),
+                button("Devices (a)", *choice == MENU_DEVICES),
             ]),
             Line::from(""),
             dim("Encrypted. Only the sound, cover and lyrics are sent:".into()),
             dim("no file can be downloaded.".into()),
+            Line::from(""),
+            dim("Devices: pair your phones and PCs to send them tracks.".into()),
         ],
         Cast::Broadcasting(broadcast) => {
             let server = &broadcast.server;
@@ -471,7 +496,14 @@ fn draw_library(frame: &mut Frame, app: &mut App, area: Rect) {
         .map(|&i| {
             let track = &app.tracks[i];
             let playing = app.now_playing.as_ref() == Some(&track.path);
-            let mut spans = if playing {
+            let marked = app.marked.contains(&track.path);
+            let mut spans = if marked {
+                // Marked with `m`, to send together with `e`.
+                vec![
+                    Span::from("✓ ").fg(colors.tertiary).bold(),
+                    Span::from(track.title.as_str()).fg(colors.tertiary).bold(),
+                ]
+            } else if playing {
                 vec![
                     Span::from("♪ ").fg(colors.tertiary),
                     Span::from(track.title.as_str()).fg(colors.secondary),
@@ -796,6 +828,10 @@ fn help_line(app: &App, colors: Colors) -> Line<'static> {
             ("c", "broadcast"),
             ("r", "rescan"),
             ("q", "quit"),
+            ("m", "mark"),
+            ("M", "unmark all"),
+            ("e", "send"),
+            ("E", "send all"),
         ],
         Focus::UrlInput => &[("Enter", "download"), ("Esc", "back")],
         Focus::ConfirmDelete => &[
@@ -817,6 +853,7 @@ fn help_line(app: &App, colors: Colors) -> Line<'static> {
                 ("Enter", "start"),
                 ("b", "broadcast"),
                 ("s", "listen"),
+                ("a", "devices"),
                 ("Esc", "close"),
             ],
             Some(Cast::Broadcasting(_)) => &[
@@ -824,6 +861,7 @@ fn help_line(app: &App, colors: Colors) -> Line<'static> {
                 ("f", "forget paired"),
                 ("Space", "pause"),
                 ("x", "stop broadcast"),
+                ("a", "devices"),
                 ("Esc", "hide"),
             ],
             Some(Cast::Browsing(_)) => &[("↑↓", "device"), ("Enter", "listen"), ("Esc", "back")],
@@ -836,9 +874,37 @@ fn help_line(app: &App, colors: Colors) -> Line<'static> {
                 ("Space", "pause"),
                 ("+/-", "vol"),
                 ("x", "stop listening"),
+                ("a", "devices"),
                 ("Esc", "hide"),
             ],
         },
+        Focus::Share => match &app.share_view {
+            Some(View::SendTo(_)) | None => &[("↑↓", "choose"), ("Enter", "send"), ("Esc", "back")],
+            Some(View::Connecting { .. }) => &[("Esc", "cancel")],
+            Some(View::Code(_)) => &[("0-9", "code"), ("Enter", "confirm"), ("Esc", "cancel")],
+            Some(View::Sending(_)) => &[("Esc", "cancel")],
+            Some(View::Devices(_)) => &[
+                ("↑↓", "device"),
+                ("r", "receive"),
+                ("Space", "auto-accept"),
+                ("o", "forget"),
+                ("n", "pair a device"),
+                ("Esc", "back"),
+            ],
+            Some(View::Pairing) => &[("Esc", "cancel")],
+        },
+    };
+    let keys = match &app.incoming {
+        Some(Incoming::Prompt { .. } | Incoming::RelayPrompt { .. }) => &[
+            ("y", "accept"),
+            ("n", "decline"),
+            ("t", "always accept"),
+            ("←→", "choose"),
+            ("Enter", "confirm"),
+        ][..],
+        Some(Incoming::Receiving { .. }) => &[("Esc", "cancel")],
+        Some(Incoming::Received { .. }) => &[("Enter", "OK")],
+        None => keys,
     };
     // Keys take the three palette colors in turn.
     let key_colors = [colors.primary, colors.secondary, colors.tertiary];
@@ -854,4 +920,685 @@ fn help_line(app: &App, colors: Colors) -> Line<'static> {
         })
         .collect();
     Line::from(spans)
+}
+
+/// A centered dialog frame in the app's look; returns the area inside.
+fn dialog(
+    frame: &mut Frame,
+    colors: Colors,
+    title: &str,
+    size: (u16, u16),
+    bottom: Option<String>,
+) -> Rect {
+    let [area] = Layout::horizontal([Constraint::Max(size.0)])
+        .flex(Flex::Center)
+        .areas(frame.area());
+    let [area] = Layout::vertical([Constraint::Max(size.1)])
+        .flex(Flex::Center)
+        .areas(area);
+    frame.render_widget(Clear, area);
+    let mut block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(colors.primary))
+        .title(Line::from(format!(" {title} ")).fg(colors.secondary).bold());
+    if let Some(bottom) = bottom {
+        block = block.title_bottom(Line::from(bottom).dark_gray().right_aligned());
+    }
+    let inner = block.inner(area).inner(Margin::new(1, 0));
+    frame.render_widget(block, area);
+    inner
+}
+
+fn button(label: &str, selected: bool, colors: Colors) -> Span<'static> {
+    let span = Span::from(format!("  {label}  "));
+    if selected {
+        span.fg(Color::Black).bg(colors.primary).bold()
+    } else {
+        span.fg(colors.secondary)
+    }
+}
+
+/// A row of two columns, highlighted like a selected list item.
+fn row(
+    left: String,
+    right: Vec<Span<'static>>,
+    width: usize,
+    selected: bool,
+    colors: Colors,
+) -> Line<'static> {
+    let left = format!("{left:<26}");
+    if selected {
+        let right: String = right.iter().map(|s| s.content.as_ref()).collect();
+        let text = format!("{left}{right}");
+        Line::from(format!("{text:<width$}"))
+            .fg(Color::Black)
+            .bg(colors.primary)
+            .bold()
+    } else {
+        let mut spans = vec![Span::from(left)];
+        spans.extend(right);
+        Line::from(spans)
+    }
+}
+
+/// "Soul  Puggy · 8.4 MB", or "3 tracks  A, B, C · 24 MB".
+fn outgoing_header(out: &share::Outgoing, colors: Colors) -> Line<'static> {
+    let size = share::size(out.bytes);
+    match out.tracks.as_slice() {
+        [track] => Line::from(vec![
+            Span::from(track.title.clone()).fg(colors.secondary).bold(),
+            Span::from(
+                track
+                    .artist
+                    .as_ref()
+                    .map(|a| format!("  {a}"))
+                    .unwrap_or_default(),
+            ),
+            Span::from(format!("  · {size}")).dark_gray(),
+        ]),
+        tracks => {
+            let names: Vec<&str> = tracks.iter().take(3).map(|t| t.title.as_str()).collect();
+            let more = match tracks.len().saturating_sub(3) {
+                0 => String::new(),
+                n => format!(" and {n} more"),
+            };
+            Line::from(vec![
+                Span::from(format!("{} tracks", tracks.len()))
+                    .fg(colors.secondary)
+                    .bold(),
+                Span::from(format!("  {}{more} · {size}", names.join(", "))).dark_gray(),
+            ])
+        }
+    }
+}
+
+/// "5 / 11 ━━━━━━━━━  27 / 66 MB".
+fn transfer_gauge(frame: &mut Frame, progress: &share::Progress, colors: Colors, area: Rect) {
+    let ratio = if progress.bytes == 0 {
+        0.0
+    } else {
+        progress.bytes_done as f64 / progress.bytes as f64
+    };
+    let [count, gauge, bytes] = Layout::horizontal([
+        Constraint::Length(9),
+        Constraint::Min(4),
+        Constraint::Length(16),
+    ])
+    .areas(area);
+    frame.render_widget(
+        Line::from(format!(
+            "{} / {}",
+            (progress.files_done + 1).min(progress.files),
+            progress.files
+        )),
+        count,
+    );
+    frame.render_widget(
+        LineGauge::default()
+            .ratio(ratio.clamp(0.0, 1.0))
+            .label("")
+            .filled_style(Style::new().fg(colors.primary))
+            .unfilled_style(Style::new().dark_gray()),
+        gauge,
+    );
+    frame.render_widget(
+        Line::from(format!(
+            "{:.0} / {:.0} MB",
+            progress.bytes_done as f64 / 1e6,
+            progress.bytes as f64 / 1e6
+        ))
+        .right_aligned(),
+        bytes,
+    );
+}
+
+/// Send to…, its code prompt and progress, the Devices screen, pairing.
+fn draw_share(frame: &mut Frame, app: &mut App) {
+    let colors = colors(app);
+    let dim = |text: &str| Line::from(text.to_string()).dark_gray();
+    let Some(view) = &app.share_view else {
+        return;
+    };
+    match view {
+        View::SendTo(send_to) => {
+            let targets = app.share.targets();
+            let selected = send_to
+                .state
+                .selected()
+                .map(|i| i.min(targets.len().saturating_sub(1)));
+            let paired: Vec<_> = targets
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| t.paired)
+                .collect();
+            let new: Vec<_> = targets
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| !t.paired)
+                .collect();
+            let height = 9
+                + paired.len().max(1) as u16
+                + if new.is_empty() {
+                    0
+                } else {
+                    new.len() as u16 + 2
+                };
+            let inner = dialog(
+                frame,
+                colors,
+                "Send to…",
+                (64, height),
+                Some(" ↑↓ choose · Enter send · Esc ".into()),
+            );
+            let width = inner.width as usize;
+            let mut lines = vec![
+                Line::from(""),
+                outgoing_header(&send_to.out, colors),
+                Line::from(""),
+                Line::from("My devices").fg(colors.tertiary),
+            ];
+            if paired.is_empty() {
+                lines.push(dim(if targets.is_empty() {
+                    "  Looking for your devices on this network…"
+                } else {
+                    "  None of them is visible right now."
+                }));
+            }
+            for (i, target) in &paired {
+                // No "accepts automatically" here: we only know our own
+                // setting for that device, not whether it will ask (spec).
+                let detail = share::os_label(target.found.os).to_string();
+                lines.push(row(
+                    format!("  {}", target.found.name),
+                    vec![Span::from(detail).fg(colors.tertiary)],
+                    width,
+                    selected == Some(*i),
+                    colors,
+                ));
+            }
+            if !new.is_empty() {
+                lines.push(Line::from(""));
+                lines.push(Line::from("Pair a new device").fg(colors.tertiary));
+                for (i, target) in &new {
+                    lines.push(row(
+                        format!("  {}", target.found.name),
+                        vec![
+                            Span::from(format!("{} · code", share::os_label(target.found.os)))
+                                .fg(colors.tertiary),
+                        ],
+                        width,
+                        selected == Some(*i),
+                        colors,
+                    ));
+                }
+            }
+            lines.push(Line::from(""));
+            match &send_to.error {
+                Some(err) => lines.push(Line::from(err.clone()).red()),
+                None => lines.push(dim(
+                    "Not listed? On the other device: Devices › Pair a device.",
+                )),
+            }
+            frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+        }
+        View::Connecting { name, .. } => {
+            let inner = dialog(
+                frame,
+                colors,
+                "Send to…",
+                (60, 14),
+                Some(" Esc cancel ".into()),
+            );
+            let lines = vec![
+                Line::from(""),
+                Line::from(""),
+                Line::from(""),
+                Line::from(format!("Connecting to {name}…")).centered(),
+            ];
+            frame.render_widget(Paragraph::new(lines), inner);
+        }
+        View::Code(entry) => {
+            let inner = dialog(
+                frame,
+                colors,
+                "Send to…",
+                (60, 14),
+                Some(" Enter confirm · Esc cancel ".into()),
+            );
+            let typed: String = (0..6)
+                .map(|i| entry.input.chars().nth(i).unwrap_or('_'))
+                .collect();
+            let mut lines = vec![
+                Line::from(""),
+                Line::from(""),
+                Line::from(vec![
+                    Span::from("Type the code shown on "),
+                    Span::from(entry.name.clone()).fg(colors.secondary).bold(),
+                ])
+                .centered(),
+                Line::from(""),
+                Line::from(spaced_code(&typed))
+                    .fg(colors.primary)
+                    .bold()
+                    .centered(),
+                Line::from(""),
+                dim("It is only asked once for this device.").centered(),
+            ];
+            if let Some(err) = &entry.error {
+                lines.push(Line::from(""));
+                lines.push(Line::from(err.clone()).red().centered());
+            }
+            frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
+        }
+        View::Sending(sending) => {
+            let inner = dialog(
+                frame,
+                colors,
+                &format!("Sending to {}", sending.name),
+                (60, 14),
+                Some(" Esc cancel ".into()),
+            );
+            let mut lines = vec![Line::from("")];
+            match &sending.progress {
+                None if sending.cancelled => {
+                    lines.push(Line::from("Cancelling…").centered());
+                }
+                None => {
+                    lines.push(Line::from(""));
+                    lines.push(
+                        Line::from(format!("Waiting for {} to accept…", sending.name)).centered(),
+                    );
+                }
+                Some(progress) => {
+                    let artist = sending
+                        .out
+                        .tracks
+                        .get(progress.index)
+                        .and_then(|t| t.artist.clone())
+                        .unwrap_or_default();
+                    lines.push(
+                        Line::from(progress.title.clone())
+                            .fg(colors.primary)
+                            .bold()
+                            .centered(),
+                    );
+                    lines.push(Line::from(artist).fg(colors.tertiary).centered());
+                }
+            }
+            frame.render_widget(Paragraph::new(lines), inner);
+            if let Some(progress) = &sending.progress {
+                let gauge_area = Rect {
+                    y: inner.y + 4,
+                    height: 1,
+                    ..inner
+                };
+                transfer_gauge(frame, progress, colors, gauge_area);
+                let already = sending.out.tracks.len().saturating_sub(progress.files);
+                let mut below = Vec::new();
+                below.push(if already > 0 {
+                    dim(&format!(
+                        "{already} already on {}: not sent again",
+                        sending.name
+                    ))
+                    .centered()
+                } else {
+                    Line::from("")
+                });
+                below.push(Line::from(""));
+                below.push(Line::from(button("Cancel", true, colors)).centered());
+                frame.render_widget(
+                    Paragraph::new(below),
+                    Rect {
+                        y: inner.y + 6,
+                        height: inner.height.saturating_sub(6),
+                        ..inner
+                    },
+                );
+            } else {
+                frame.render_widget(
+                    Paragraph::new(Line::from(button("Cancel", true, colors)).centered()),
+                    Rect {
+                        y: inner.y + 8,
+                        height: 1,
+                        ..inner
+                    },
+                );
+            }
+        }
+        View::Devices(devices) => {
+            let list = app.share.devices();
+            let height = 11 + list.len().max(1) as u16 + u16::from(app.share.error.is_some());
+            let inner = dialog(
+                frame,
+                colors,
+                "Devices",
+                (64, height),
+                Some(" Space auto-accept · o forget · Esc ".into()),
+            );
+            let receive = if app.share.receive {
+                "My devices"
+            } else {
+                "Off"
+            };
+            let mut lines = vec![
+                Line::from(""),
+                Line::from(vec![
+                    Span::from("Receive tracks   "),
+                    Span::from("‹ ").dark_gray(),
+                    Span::from(receive).fg(colors.primary).bold(),
+                    Span::from(" ›").dark_gray(),
+                    Span::from("   (r: Off / My devices)").dark_gray(),
+                ]),
+                dim("While thigh-high runs, your paired devices can send"),
+                dim("you tracks. You accept each sending."),
+            ];
+            if let Some(err) = &app.share.error {
+                lines.push(Line::from(err.clone()).red());
+            }
+            lines.push(Line::from(""));
+            lines.push(Line::from("Paired devices").fg(colors.tertiary));
+            if list.is_empty() {
+                lines.push(dim("  None yet."));
+            }
+            let selected = devices
+                .state
+                .selected()
+                .map(|i| i.min(list.len().saturating_sub(1)));
+            for (i, device) in list.iter().enumerate() {
+                let check = if device.auto_accept { "[x]" } else { "[ ]" };
+                let name = format!("  {}", device.name);
+                let os = format!("{:<9}", share::os_label(device.os));
+                let text = format!("{name:<22}{os}{check} accept automatically");
+                lines.push(if selected == Some(i) {
+                    Line::from(format!("{text:<width$}", width = inner.width as usize))
+                        .fg(Color::Black)
+                        .bg(colors.primary)
+                        .bold()
+                } else {
+                    Line::from(vec![
+                        Span::from(format!("{name:<22}")),
+                        Span::from(os).fg(colors.tertiary),
+                        Span::from(format!("{check} accept automatically")),
+                    ])
+                });
+            }
+            lines.push(Line::from(""));
+            lines.push(Line::from(button("Pair a device (n)", false, colors)).centered());
+            frame.render_widget(Paragraph::new(lines), inner);
+        }
+        View::Pairing => {
+            let (code, left) = app
+                .share
+                .host
+                .as_ref()
+                .and_then(|h| h.pairing())
+                .unwrap_or_default();
+            let secs = left.as_secs();
+            let inner = dialog(
+                frame,
+                colors,
+                "Pair a device",
+                (60, 14),
+                Some(format!(" {}:{:02} ", secs / 60, secs % 60)),
+            );
+            let lines = vec![
+                Line::from(""),
+                Line::from(vec![
+                    Span::from("On the other device, choose "),
+                    Span::from(crate::cast::device_name())
+                        .fg(colors.secondary)
+                        .bold(),
+                ])
+                .centered(),
+                Line::from("in Send to…, then type this code:").centered(),
+                Line::from(""),
+                Line::from(spaced_code(&code))
+                    .fg(colors.primary)
+                    .bold()
+                    .centered(),
+                Line::from(""),
+                dim("Closes after 2 minutes or once a device is paired.").centered(),
+                Line::from(""),
+                Line::from(""),
+                Line::from(button("Cancel", true, colors)).centered(),
+            ];
+            frame.render_widget(Paragraph::new(lines), inner);
+        }
+    }
+}
+
+/// What another device asks or sends: the consent prompts, the transfer,
+/// its result.
+fn draw_incoming(frame: &mut Frame, app: &App) {
+    let colors = colors(app);
+    let dim = |text: String| Line::from(text).dark_gray();
+    let answer_row = |accept: bool| {
+        Line::from(vec![
+            button("Decline (n)", !accept, colors),
+            Span::from("    "),
+            button("Accept (y)", accept, colors),
+        ])
+        .centered()
+    };
+    let always_row = |always: bool| {
+        Line::from(vec![
+            Span::from(if always {
+                "[x] Always accept from this device  "
+            } else {
+                "[ ] Always accept from this device  "
+            }),
+            Span::from("(t)").dark_gray(),
+        ])
+        .centered()
+    };
+    let left = |since: &std::time::Instant| {
+        let gone = since.elapsed().as_secs();
+        format!(
+            " answer within {} s ",
+            thigh_high_cast::share::CONSENT_TIMEOUT
+                .as_secs()
+                .saturating_sub(gone)
+        )
+    };
+    let Some(incoming) = &app.incoming else {
+        return;
+    };
+    match incoming {
+        Incoming::Prompt {
+            offer,
+            since,
+            always,
+            accept,
+        } => {
+            let inner = dialog(
+                frame,
+                colors,
+                "Incoming tracks",
+                (60, 14),
+                Some(left(since)),
+            );
+            let count = offer.items.len();
+            let already = offer.have.iter().filter(|&&h| h).count();
+            let mut lines = vec![
+                Line::from(""),
+                Line::from(vec![
+                    Span::from(offer.from.name.clone())
+                        .fg(colors.secondary)
+                        .bold(),
+                    Span::from(format!(
+                        " wants to send you {count} track{} ({})",
+                        if count == 1 { "" } else { "s" },
+                        share::size(offer.bytes)
+                    )),
+                ])
+                .centered(),
+                if already > 0 {
+                    dim(format!("{already} already here, won't be sent again")).centered()
+                } else {
+                    Line::from("")
+                },
+                Line::from(""),
+            ];
+            for item in offer.items.iter().take(3) {
+                lines.push(
+                    Line::from(vec![
+                        Span::from(item.title.clone()),
+                        Span::from(format!("  {}", item.artist)).dark_gray(),
+                    ])
+                    .centered(),
+                );
+            }
+            if count > 3 {
+                lines.push(dim(format!("and {} more", count - 3)).centered());
+            }
+            lines.push(Line::from(""));
+            lines.push(always_row(*always));
+            lines.push(answer_row(*accept));
+            frame.render_widget(Paragraph::new(lines), inner);
+        }
+        Incoming::RelayPrompt {
+            ask,
+            since,
+            always,
+            accept,
+        } => {
+            let inner = dialog(
+                frame,
+                colors,
+                "Download request",
+                (60, 14),
+                Some(left(since)),
+            );
+            let lines = vec![
+                Line::from(""),
+                Line::from(""),
+                Line::from(vec![
+                    Span::from(ask.from.name.clone())
+                        .fg(colors.secondary)
+                        .bold(),
+                    Span::from(" asks you to download"),
+                ])
+                .centered(),
+                Line::from(ask.url.clone()).fg(colors.tertiary).centered(),
+                Line::from(""),
+                dim("The track is sent back once downloaded.".into()).centered(),
+                Line::from(""),
+                Line::from(""),
+                always_row(*always),
+                answer_row(*accept),
+            ];
+            frame.render_widget(Paragraph::new(lines), inner);
+        }
+        Incoming::Receiving { offer, progress } => {
+            let inner = dialog(
+                frame,
+                colors,
+                &format!("Receiving from {}", offer.from.name),
+                (60, 14),
+                Some(" Esc cancel ".into()),
+            );
+            let already = offer.have.iter().filter(|&&h| h).count();
+            let mut lines = vec![Line::from("")];
+            match progress {
+                Some(progress) => {
+                    let artist = offer
+                        .items
+                        .get(progress.index)
+                        .map(|i| i.artist.clone())
+                        .unwrap_or_default();
+                    lines.push(
+                        Line::from(progress.title.clone())
+                            .fg(colors.primary)
+                            .bold()
+                            .centered(),
+                    );
+                    lines.push(Line::from(artist).fg(colors.tertiary).centered());
+                }
+                None => {
+                    lines.push(Line::from(""));
+                    lines.push(Line::from("Starting…").centered());
+                }
+            }
+            frame.render_widget(Paragraph::new(lines), inner);
+            if let Some(progress) = progress {
+                transfer_gauge(
+                    frame,
+                    progress,
+                    colors,
+                    Rect {
+                        y: inner.y + 4,
+                        height: 1,
+                        ..inner
+                    },
+                );
+            }
+            let below = vec![
+                if already > 0 {
+                    dim(format!("{already} already here, won't be sent again")).centered()
+                } else {
+                    Line::from("")
+                },
+                Line::from(""),
+                Line::from(button("Cancel", true, colors)).centered(),
+            ];
+            frame.render_widget(
+                Paragraph::new(below),
+                Rect {
+                    y: inner.y + 6,
+                    height: inner.height.saturating_sub(6),
+                    ..inner
+                },
+            );
+        }
+        Incoming::Received {
+            from,
+            report,
+            titles,
+            error,
+        } => {
+            let inner = dialog(
+                frame,
+                colors,
+                &format!("Received from {from}"),
+                (60, 14),
+                None,
+            );
+            let mut lines = vec![
+                Line::from(""),
+                Line::from(""),
+                Line::from(format!(
+                    "{} received, {} already here",
+                    report.sent, report.already
+                ))
+                .fg(colors.secondary)
+                .bold()
+                .centered(),
+                Line::from(""),
+            ];
+            for (title, artist) in titles.iter().take(2) {
+                lines.push(
+                    Line::from(vec![
+                        Span::from(title.clone()),
+                        Span::from(format!("  {artist}")).dark_gray(),
+                    ])
+                    .centered(),
+                );
+            }
+            if report.sent > 0 {
+                lines.push(
+                    dim(match titles.len().saturating_sub(2) {
+                        0 => "added to the library".to_string(),
+                        n => format!("and {n} more, added to the library"),
+                    })
+                    .centered(),
+                );
+            }
+            if let Some(err) = error {
+                lines.push(Line::from(err.clone()).red().centered());
+            }
+            lines.push(Line::from(""));
+            lines.push(Line::from(button("OK", true, colors)).centered());
+            frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), inner);
+        }
+    }
 }
