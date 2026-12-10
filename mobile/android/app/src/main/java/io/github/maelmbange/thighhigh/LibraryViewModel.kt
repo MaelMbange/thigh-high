@@ -382,6 +382,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** Whether the broadcast screen is shown. */
     val castOpen = MutableStateFlow(false)
 
+    /** Sharing tracks with paired devices (Envoyer vers…, Appareils). */
+    val share = getApplication<ThighHighApp>().share
+
     /** Starts broadcasting what plays, from the track playing now. */
     fun startBroadcast() {
         val id = playback.value.currentId
@@ -409,6 +412,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         downloader.autoUpdate()
         // A finished download shows up in the list right away.
         viewModelScope.launch { downloader.added.collect { refresh() } }
+        // Paired devices can send tracks while the app lives; they need the library to skip duplicates.
+        share.start()
+        viewModelScope.launch { _tracks.collect { it?.let(share::setLibrary) } }
         viewModelScope.launch { genreScanner.changed.collect { refresh() } }
         viewModelScope.launch {
             playback.map { it.currentId }.distinctUntilChanged().collect { loadCover(it) }

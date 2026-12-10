@@ -384,4 +384,102 @@
     <string name="mode_system">Système</string>
     <string name="mode_light">Clair</string>
     <string name="mode_dark">Sombre</string>
+
+    <!-- Partage entre appareils (docs/share.md, share-strings.md). -->
+    <string name="share_send_to">Envoyer vers…</string>
+    <string name="share_send_to_hint">Un de tes appareils</string>
+    <string name="share_send_playlist">Envoyer la playlist</string>
+    <plurals name="share_send_n">
+        <item quantity="one">Envoyer %1$d morceau</item>
+        <item quantity="other">Envoyer %1$d morceaux</item>
+    </plurals>
+    <string name="share_and_others">%1$s et %2$d autres</string>
+    <string name="share_my_devices">Mes appareils</string>
+    <string name="share_pair_new">Associer un nouvel appareil</string>
+    <string name="share_auto_badge">Accepte automatiquement</string>
+    <string name="share_code_to_type">Code à taper</string>
+    <string name="share_not_listed">Ton appareil n\'est pas listé ? Sur lui, ouvre Paramètres › Appareils › Associer un appareil. L\'autre appareil accepte chaque envoi.</string>
+    <string name="share_searching">Recherche des appareils sur le Wi-Fi…</string>
+    <string name="share_connecting">Connexion à %1$s…</string>
+    <string name="share_code_title">Code d\'association</string>
+    <string name="share_code_type">Tape le code affiché sur %1$s</string>
+    <string name="share_code_once">Il n\'est demandé qu\'une fois pour cet appareil.</string>
+    <string name="share_pair_title">Associer un appareil</string>
+    <string name="share_pair_explain">Sur l\'autre appareil, choisis « %1$s » dans Envoyer vers…, puis tape ce code :</string>
+    <string name="share_pair_closes">Se ferme dans 2 minutes ou dès qu\'un appareil est associé.</string>
+    <plurals name="share_request">
+        <item quantity="one">%1$s veut t\'envoyer %2$d morceau (%3$s)</item>
+        <item quantity="other">%1$s veut t\'envoyer %2$d morceaux (%3$s)</item>
+    </plurals>
+    <string name="share_paired_device">%1$s · appareil associé</string>
+    <string name="share_playlist_name">Playlist « %1$s »</string>
+    <plurals name="share_already_here">
+        <item quantity="one">%1$d déjà présent, ne sera pas renvoyé</item>
+        <item quantity="other">%1$d déjà présents, ne seront pas renvoyés</item>
+    </plurals>
+    <string name="share_more">et %1$d autres</string>
+    <string name="share_always_accept">Toujours accepter de cet appareil</string>
+    <string name="share_decline">Refuser</string>
+    <string name="share_accept">Accepter</string>
+    <string name="share_answer_within">réponse dans %1$d s</string>
+    <string name="share_seconds">%1$d s</string>
+    <string name="share_relay_title">Demande de téléchargement</string>
+    <string name="share_relay_request">%1$s te demande de télécharger :</string>
+    <string name="share_relay_back">Le morceau lui est renvoyé une fois téléchargé.</string>
+    <string name="share_relay_failed">le morceau téléchargé est introuvable</string>
+    <string name="share_sending_to">Envoi vers %1$s</string>
+    <string name="share_waiting_consent">En attente de l\'accord de %1$s</string>
+    <string name="share_accepted">accepté</string>
+    <string name="share_progress_bytes">%1$s / %2$s</string>
+    <string name="share_about_seconds">environ %1$d s</string>
+    <plurals name="share_already_there">
+        <item quantity="one">%1$d déjà présent sur %2$s : pas renvoyé</item>
+        <item quantity="other">%1$d déjà présents sur %2$s : pas renvoyés</item>
+    </plurals>
+    <string name="share_sent_title">Envoyé à %1$s</string>
+    <string name="share_sent_report">%1$d envoyés, %2$d déjà présents</string>
+    <string name="share_receiving_from">Réception de %1$s</string>
+    <string name="share_received_from">Reçu de %1$s</string>
+    <string name="share_received_report">%1$d reçus, %2$d déjà présents</string>
+    <string name="share_added_library">Ajoutés à ta bibliothèque.</string>
+    <string name="share_added_playlist">Ajoutés à ta bibliothèque et à la playlist « %1$s ».</string>
+    <string name="share_receive_cancelled">L\'envoi a été annulé.</string>
+    <string name="share_close">Fermer</string>
+    <string name="share_see_playlist">Voir la playlist</string>
+    <string name="share_devices">Appareils</string>
+    <string name="share_receive_group">Recevoir</string>
+    <string name="share_receive_title">Recevoir des morceaux</string>
+    <string name="share_receive_hint">Seuls tes appareils associés peuvent t\'en envoyer, et tu acceptes chaque envoi.</string>
+    <string name="share_receive_off">Désactivé</string>
+    <string name="share_receive_mine">Mes appareils</string>
+    <string name="share_receive_when">Ce téléphone reçoit tant que l\'app est ouverte ou que la musique joue.</string>
+    <string name="share_paired_count">Appareils associés · %1$d</string>
+    <string name="share_no_paired">Aucun appareil associé pour l\'instant.</string>
+    <string name="share_auto_accept">Accepter automatiquement</string>
+    <string name="share_forget">Oublier %1$s</string>
+    <plurals name="share_paired_short">
+        <item quantity="one">%1$d associé</item>
+        <item quantity="other">%1$d associés</item>
+    </plurals>
+    <string name="share_channel">Partage entre appareils</string>
+    <plurals name="share_selected">
+        <item quantity="one">%1$d sélectionné</item>
+        <item quantity="other">%1$d sélectionnés</item>
+    </plurals>
+    <string name="share_in_playlist">Dans « %1$s »</string>
+    <string name="share_select_all">Tout sélectionner</string>
+    <string name="share_quit_selection">Quitter la sélection</string>
+    <string name="share_send_selection">Envoyer vers… (%1$d)</string>
+    <string name="share_err_not_paired">%1$s ne te connaît pas : ouvre Associer un appareil dessus, puis réessaie.</string>
+    <string name="share_err_wrong_code">Code incorrect.</string>
+    <string name="share_err_code_changed">Trop d\'essais : un nouveau code est affiché sur %1$s.</string>
+    <string name="share_err_busy">%1$s est déjà en train de recevoir. Réessaie dans un moment.</string>
+    <string name="share_err_disabled">%1$s ne reçoit pas de morceaux.</string>
+    <string name="share_err_declined">%1$s a refusé.</string>
+    <string name="share_err_timeout">%1$s n\'a pas répondu.</string>
+    <string name="share_err_cancelled">Envoi annulé.</string>
+    <string name="share_err_failed">Échec du téléchargement : %1$s</string>
+    <string name="share_err_too_large">Trop de morceaux (500 au plus) ou fichier trop gros.</string>
+    <string name="share_err_io">%1$s n\'est plus joignable. Vérifie que vous êtes sur le même Wi-Fi.</string>
+    <string name="share_err_protocol">%1$s a une version incompatible : mets les deux applis à jour.</string>
 </resources>

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -92,6 +93,8 @@ fun TrackActionsSheet(
     onUseAsTheme: () -> Unit = {},
     /** The title of the track playing, for « Lire ensuite ». */
     nowPlaying: String? = null,
+    /** « Envoyer vers… »: send this track to a paired device. */
+    onSend: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -186,6 +189,12 @@ fun TrackActionsSheet(
                         }
                         ActionRow(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.add_to_playlist), chevron = true) {
                             picking = true
+                        }
+                        if (onSend != null) {
+                            ActionRow(Icons.AutoMirrored.Filled.Send, stringResource(R.string.share_send_to), sub = stringResource(R.string.share_send_to_hint)) {
+                                onSend()
+                                onDismiss()
+                            }
                         }
                         val themed = stringResource(R.string.theme_set)
                         ActionRow(Icons.Default.Palette, stringResource(R.string.use_as_theme), sub = stringResource(R.string.use_as_theme_hint)) {

@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FilterList
@@ -155,6 +156,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Sharing requests show as a notification while the app is not on screen.
+    override fun onStart() {
+        super.onStart()
+        viewModel.share.foreground = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.share.foreground = false
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
@@ -251,6 +263,20 @@ class MainActivity : ComponentActivity() {
         val castNotice by viewModel.cast.notice.collectAsStateWithLifecycle()
         val castOpen by viewModel.castOpen.collectAsStateWithLifecycle()
         val pulseSource by viewModel.pulseSource.collectAsStateWithLifecycle()
+        // Selection mode (long press on a track), to send several tracks at once.
+        val selection = remember { io.github.maelmbange.thighhigh.ui.TrackSelection() }
+        // Leaving the list it was started in ends it.
+        LaunchedEffect(tab, homeView, openPlaylistId) { selection.clear() }
+        val share = viewModel.share
+        val sendUi by share.send.collectAsStateWithLifecycle()
+        val nearby by share.nearby.collectAsStateWithLifecycle()
+        val shareDevices by share.devices.collectAsStateWithLifecycle()
+        val sharePrompt by share.prompt.collectAsStateWithLifecycle()
+        val relayPrompt by share.relayPrompt.collectAsStateWithLifecycle()
+        val receiveUi by share.receive.collectAsStateWithLifecycle()
+        val pairingUi by share.pairing.collectAsStateWithLifecycle()
+        val receiving by share.receiving.collectAsStateWithLifecycle()
+        var devicesOpen by remember { mutableStateOf(false) }
         // The track whose actions sheet is open, and the playlist it was pressed in.
         var actionTrack by remember { mutableStateOf<Pair<Track, Playlist?>?>(null) }
         val current = tracks?.firstOrNull { it.id == playback.currentId }
@@ -271,6 +297,7 @@ class MainActivity : ComponentActivity() {
             startY = barBottom,
             endY = barBottom + with(pageDensity) { 320.dp.toPx() },
         )
+        CompositionLocalProvider(io.github.maelmbange.thighhigh.ui.LocalTrackSelection provides selection) {
         Scaffold(
             modifier = Modifier.background(pageGlow),
             containerColor = Color.Transparent,
@@ -552,6 +579,7 @@ class MainActivity : ComponentActivity() {
                             onDelete = viewModel::deletePlaylist,
                             onAddTracks = viewModel::addTracks,
                             onArrange = viewModel::arrangePlaylists,
+                            onSendPlaylist = { p, list -> share.pick(io.github.maelmbange.thighhigh.share.SendRequest(list, playlist = p.name)) },
                         )
                     }
                     Tab.Download -> DownloadScreen(
@@ -580,6 +608,23 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        }
+
+        // Selection mode: its own bar over the page's, and "Envoyer vers… (N)".
+        if (selection.active) {
+            BackHandler { selection.clear() }
+            Box(Modifier.fillMaxSize()) {
+                io.github.maelmbange.thighhigh.ui.SelectionBar(selection)
+                io.github.maelmbange.thighhigh.ui.SelectionSendButton(
+                    selection.ids.size,
+                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
+                ) {
+                    share.pick(io.github.maelmbange.thighhigh.share.SendRequest(selection.tracks(), selection = true))
+                    selection.clear()
+                }
+            }
+        }
+
         if (filterSheetOpen) {
             FilterSheet(
                 tracks = tracks.orEmpty(),
@@ -603,6 +648,7 @@ class MainActivity : ComponentActivity() {
                 onRemoveFromPlaylist = { from?.let { viewModel.removeFromPlaylist(it, track) } },
                 onUseAsTheme = { viewModel.useAsTheme(track) },
                 nowPlaying = current?.title?.takeIf { current.id != track.id },
+                onSend = { share.pick(io.github.maelmbange.thighhigh.share.SendRequest(listOf(track))) },
                 onDismiss = { actionTrack = null },
             )
         }
@@ -680,7 +726,62 @@ class MainActivity : ComponentActivity() {
                 onPaperGrain = viewModel::setPaperGrain,
                 onBrushStrength = viewModel::setBrushStrength,
                 onUiMode = viewModel::setUiMode,
+                pairedDevices = shareDevices.size,
+                onOpenDevices = { devicesOpen = true },
             )
+        }
+
+        // Paramètres › Appareils, sliding in over the settings.
+        AnimatedVisibility(
+            visible = settingsOpen && devicesOpen,
+            enter = slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+            exit = slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(260)),
+        ) {
+            BackHandler { devicesOpen = false }
+            io.github.maelmbange.thighhigh.ui.DevicesPage(
+                receiving = receiving,
+                devices = shareDevices,
+                onReceiving = share::setReceiving,
+                onPair = share::openPairing,
+                onAutoAccept = share::setAutoAccept,
+                onForget = share::forget,
+                onBack = { devicesOpen = false },
+            )
+        }
+
+        // Sharing: sending, pairing mode, requests and transfers from other devices.
+        sendUi?.let { ui ->
+            io.github.maelmbange.thighhigh.ui.SendSheet(
+                ui = ui,
+                nearby = nearby,
+                paired = shareDevices,
+                onPick = share::sendTo,
+                onSubmitCode = share::submitCode,
+                onBackToPicker = share::backToPicker,
+                onDismiss = share::cancelSend,
+            )
+        }
+        receiveUi?.let { ui ->
+            io.github.maelmbange.thighhigh.ui.ReceiveSheet(
+                ui = ui,
+                onCancel = share::cancelReceive,
+                onClose = share::dismissReceive,
+                onSeePlaylist = { id ->
+                    share.dismissReceive()
+                    settingsOpen = false
+                    viewModel.playerOpen.value = false
+                    viewModel.openPlaylistId.value = id
+                    viewModel.playlistFromHome.value = false
+                    viewModel.tab.value = Tab.Playlists
+                },
+            )
+        }
+        pairingUi?.let { io.github.maelmbange.thighhigh.ui.PairingDialog(it, share.deviceName, onCancel = share::closePairing) }
+        sharePrompt?.let { offer ->
+            io.github.maelmbange.thighhigh.ui.RequestDialog(offer) { accept, always -> share.answer(offer.id, accept, always) }
+        }
+        relayPrompt?.let { ask ->
+            io.github.maelmbange.thighhigh.ui.RelayDialog(ask) { accept, always -> share.answer(ask.id, accept, always) }
         }
     }
 

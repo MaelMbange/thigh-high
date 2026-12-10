@@ -56,6 +56,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.IconButton
@@ -406,6 +407,11 @@ private fun BoxScope.LibraryList(
     onTrackLongClick: (Track) -> Unit,
     onDelete: (Track) -> Unit,
 ) {
+        val selection = LocalTrackSelection.current
+        // "Tout sélectionner" takes the tracks shown (filter and search applied).
+        androidx.compose.runtime.SideEffect {
+            if (selection?.isOn(SELECTION_ALL) == true && tracks != null) selection.pool = tracks
+        }
         when {
             tracks == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             tracks.isEmpty() -> Text(
@@ -420,12 +426,22 @@ private fun BoxScope.LibraryList(
                     // Rows glide into place when the search or filter changes.
                     Box(Modifier.animateItem()) {
                     SwipeToReveal(onAction = { onDelete(track) }) {
+                        // A long press starts selecting (to send tracks); ⋮ opens the actions.
+                        val selecting = selection?.isOn(SELECTION_ALL) == true
                         TrackRow(
                             track,
                             current = track.id == currentId,
                             animate = isPlaying,
-                            onLongClick = { onTrackLongClick(track) },
-                        ) { onTrackClick(track) }
+                            onLongClick = {
+                                when {
+                                    selection == null -> onTrackLongClick(track)
+                                    selecting -> selection.toggle(track)
+                                    else -> selection.start(track, tracks, SELECTION_ALL)
+                                }
+                            },
+                            selected = if (selecting) track.id in selection!!.ids else null,
+                            onMenu = { onTrackLongClick(track) },
+                        ) { if (selecting) selection!!.toggle(track) else onTrackClick(track) }
                     }
                     }
                 }
@@ -435,23 +451,38 @@ private fun BoxScope.LibraryList(
 
 private val ListColors = TextColors
 
+/** The owner key of a selection started in "Tout". */
+const val SELECTION_ALL = "all"
+
 /** A track of a list; a long press opens its actions (play next, add to a playlist…). */
 @Composable
-fun TrackRow(track: Track, current: Boolean, animate: Boolean, onLongClick: () -> Unit, onClick: () -> Unit) {
+fun TrackRow(
+    track: Track,
+    current: Boolean,
+    animate: Boolean,
+    onLongClick: () -> Unit,
+    /** Selection mode: whether this track is checked (a round check replaces the ⋮); null outside it. */
+    selected: Boolean? = null,
+    /** The ⋮ button: the track's actions. */
+    onMenu: () -> Unit = onLongClick,
+    onClick: () -> Unit,
+) {
     // The current track sits in a lightly tinted card, its title in the
     // cover's main color and the bars moving over its cover.
     val primary = MaterialTheme.colorScheme.primary
     val shape = appShape(14.dp)
+    // A checked track sits in the same tinted card as the current one.
+    val card = current || selected == true
     Row(
         Modifier.fillMaxWidth()
             .then(
-                if (current) Modifier.padding(horizontal = 8.dp).clip(shape)
+                if (card) Modifier.padding(horizontal = 8.dp).clip(shape)
                     .background(primary.copy(alpha = 0.13f)).border(1.dp, primary.copy(alpha = 0.22f), shape)
                 else Modifier
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .height(64.dp)
-            .padding(start = if (current) 8.dp else 16.dp, end = 4.dp),
+            .padding(start = if (card) 8.dp else 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TrackThumb(track.id, size = 48.dp, overlay = if (current) { { PlayingBars(animate, Color.White) } } else null)
@@ -481,8 +512,13 @@ fun TrackRow(track: Track, current: Boolean, animate: Boolean, onLongClick: () -
         track.duration?.let {
             Text(formatDuration(it), color = if (current) primary else ListColors.info, style = MaterialTheme.typography.bodySmall)
         }
-        IconButton(onClick = onLongClick, modifier = Modifier.size(40.dp)) {
-            Icon(Icons.Default.MoreVert, stringResource(R.string.track_actions_for, track.title), tint = ListColors.info)
+        if (selected != null) {
+            Spacer(Modifier.width(8.dp))
+            SelectCheck(selected)
+        } else {
+            IconButton(onClick = onMenu, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.MoreVert, stringResource(R.string.track_actions_for, track.title), tint = ListColors.info)
+            }
         }
     }
 }

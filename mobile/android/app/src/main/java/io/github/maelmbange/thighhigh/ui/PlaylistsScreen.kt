@@ -61,6 +61,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
@@ -113,6 +114,8 @@ fun PlaylistsScreen(
     onAddTracks: (Playlist, List<Long>) -> Unit,
     /** The playlists were dragged into this order (their ids). */
     onArrange: (List<String>) -> Unit = {},
+    /** « Envoyer la playlist ». */
+    onSendPlaylist: ((Playlist, List<Track>) -> Unit)? = null,
 ) {
     val open = playlists.firstOrNull { it.id == openId }
     // Opening a playlist slides it in from the right; going back slides it out.
@@ -149,6 +152,7 @@ fun PlaylistsScreen(
                 onRename = { onRename(playlist, it) },
                 onDelete = { onDelete(playlist) },
                 onAddTracks = { onAddTracks(playlist, it) },
+                onSend = onSendPlaylist?.let { send -> { send(playlist, playlist.tracks(library)) } },
             )
         }
     }
@@ -427,6 +431,8 @@ fun PlaylistDetail(
     editable: Boolean = true,
     empty: String = stringResource(R.string.playlist_empty),
     icon: @Composable () -> Unit = { PlaylistCover(tracks.map { it.id }, 148.dp, corner = 28.dp) },
+    /** « Envoyer la playlist »: send it, with its name, to a paired device. */
+    onSend: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
@@ -438,6 +444,10 @@ fun PlaylistDetail(
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val shown = remember(tracks, query) { if (query.isBlank()) tracks else tracks.filter { it.matchesSearch(query) } }
+    val selection = LocalTrackSelection.current
+    val selectionKey = "playlist:${playlist.id}"
+    // "Tout sélectionner" takes the tracks shown (search applied).
+    androidx.compose.runtime.SideEffect { if (selection?.isOn(selectionKey) == true) selection.pool = shown }
     // The bar has no edge: its tint carries on under the cover and fades
     // out further down, as on the mockup.
     val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -483,6 +493,13 @@ fun PlaylistDetail(
             if (editable && !searching) Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = appShape(16.dp)) {
+                    if (onSend != null && tracks.isNotEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.share_send_playlist)) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, null) },
+                            onClick = { menu = false; onSend() },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.rename)) },
                         leadingIcon = { Icon(Icons.Default.Edit, null) },
@@ -571,12 +588,22 @@ fun PlaylistDetail(
                         icon = Icons.Default.RemoveCircleOutline,
                         label = R.string.remove,
                     ) {
+                        // A long press starts selecting (to send tracks); ⋮ opens the actions.
+                        val selecting = selection?.isOn(selectionKey) == true
                         TrackRow(
                             track,
                             current = track.id == currentId,
                             animate = isPlaying,
-                            onLongClick = { onTrackLongClick(track) },
-                        ) { onPlay(tracks, track) }
+                            onLongClick = {
+                                when {
+                                    selection == null -> onTrackLongClick(track)
+                                    selecting -> selection.toggle(track)
+                                    else -> selection.start(track, shown, selectionKey, title)
+                                }
+                            },
+                            selected = if (selecting) track.id in selection!!.ids else null,
+                            onMenu = { onTrackLongClick(track) },
+                        ) { if (selecting) selection!!.toggle(track) else onPlay(tracks, track) }
                     }
                 }
             }

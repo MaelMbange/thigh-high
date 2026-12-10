@@ -213,6 +213,19 @@ class Downloader(context: Context) {
 
     fun start(url: String) = start(DownloadJob(id = UUID.randomUUID().toString(), url = url.trim()))
 
+    /** A link another device asked this phone to download (relais): same as [start], returns the job's id to follow it. */
+    fun startRelay(url: String): String {
+        val id = UUID.randomUUID().toString()
+        start(DownloadJob(id = id, url = url.trim()))
+        return id
+    }
+
+    /**
+     * Files a track received from another device in Music/thigh-high, like a
+     * download, and returns its MediaStore id.
+     */
+    suspend fun import(file: File): Long = save(file).also { _added.tryEmit(Unit) }
+
     /** Downloads a link that was stopped for being already in the library. */
     fun downloadAnyway(id: String) {
         val old = current(id)?.takeIf { it.status == DownloadStatus.Duplicate } ?: return
@@ -431,7 +444,7 @@ class Downloader(context: Context) {
         val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, file.name)
-            put(MediaStore.Audio.Media.MIME_TYPE, AUDIO_EXTENSIONS.getValue(file.extension.lowercase()))
+            put(MediaStore.Audio.Media.MIME_TYPE, AUDIO_EXTENSIONS[file.extension.lowercase()] ?: "audio/mpeg")
             put(MediaStore.Audio.Media.RELATIVE_PATH, MUSIC_RELATIVE_PATH)
             put(MediaStore.Audio.Media.IS_PENDING, 1)
         }

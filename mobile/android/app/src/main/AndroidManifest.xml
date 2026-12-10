@@ -132,6 +132,11 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Refuser / Accepter on a sharing request's notification. -->
+        <receiver
+            android:name=".share.ShareActionReceiver"
+            android:exported="false" />
+
         <!-- A headset's play button restarts the music even when the app is closed. -->
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"

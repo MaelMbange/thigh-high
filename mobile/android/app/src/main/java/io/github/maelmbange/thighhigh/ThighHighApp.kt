@@ -15,4 +15,9 @@ class ThighHighApp : Application() {
 
     /** Broadcasting and listening go on when the screen is closed (see CastService). */
     val cast by lazy { io.github.maelmbange.thighhigh.cast.CastController(this, kotlinx.coroutines.MainScope()) }
+
+    /** Sharing tracks with paired devices: receives while the process lives. */
+    val share by lazy {
+        io.github.maelmbange.thighhigh.share.ShareController(this, kotlinx.coroutines.MainScope(), downloader, playlists, cast.deviceName)
+    }
 }

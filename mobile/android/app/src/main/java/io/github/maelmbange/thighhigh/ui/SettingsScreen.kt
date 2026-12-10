@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Album
@@ -110,6 +111,9 @@ fun SettingsScreen(
     onPaperGrain: (Boolean) -> Unit = {},
     onBrushStrength: (Float) -> Unit = {},
     onUiMode: (UiMode) -> Unit = {},
+    /** "Appareils": how many devices are paired for sharing. */
+    pairedDevices: Int = 0,
+    onOpenDevices: () -> Unit = {},
 ) {
     val background = MaterialTheme.colorScheme.background
     Column(Modifier.fillMaxSize().background(background)) {
@@ -282,6 +286,13 @@ fun SettingsScreen(
                     // The name comes from the phone's own settings (À propos du téléphone).
                     runCatching { context.startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) }
                 }
+                InfoRow(
+                    Icons.Default.Devices,
+                    stringResource(R.string.share_devices),
+                    androidx.compose.ui.res.pluralStringResource(R.plurals.share_paired_short, pairedDevices, pairedDevices),
+                    chevron = true,
+                    onClick = onOpenDevices,
+                )
             }
 
             Group(stringResource(R.string.settings_about))
