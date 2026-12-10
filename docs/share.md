@@ -1,6 +1,6 @@
 # Sharing tracks between devices ("Partager")
 
-Status: **spec v1.1, 2026-12-10** (core implemented in `crates/cast/src/share`) — the reference every app implements against
+Status: **spec v1.2, 2026-12-10** (core implemented in `crates/cast/src/share`) — the reference every app implements against
 (terminal app, Android, iOS/Flutter). A change to anything here goes through
 the thread that owns this spec first; an app that has to deviate says so
 there instead of improvising.
@@ -211,7 +211,8 @@ Every app gets the same five pieces; each follows its own current look
 (Android classic/painterly + light/dark, iOS adaptation, terminal dialogs):
 
 1. **Envoyer vers…** — device picker sheet, opened from a track's menu,
-   a multi-selection, or a playlist's menu ("Envoyer la playlist"). Lists
+   a multi-selection, or a playlist's menu ("Envoyer la playlist").
+   Plus the **selection mode** itself (see Entry points). Lists
    paired visible devices (name, os icon, "Accepte automatiquement" badge),
    then "Associer un nouvel appareil" (devices in pairing mode).
 2. **Code d'association** — on the sender: 6-digit entry (same as the
@@ -232,15 +233,44 @@ iOS also wires its two "bientôt" places: "Synchroniser avec le PC" becomes
 box in Ajouter lets you pick a relay device (`relay=1`) and shows
 `RelayStatus`.
 
-Entry points v1:
+Entry points v1 (Mael, 2026-12-10: every app can select any tracks and
+send them together, wherever they come from):
 
-- Android: a track's menu ("Envoyer vers…") and a playlist's menu
-  ("Envoyer la playlist"); no multi-selection.
-- Terminal app (no playlists, no marking): `e` sends the selected track,
-  `E` sends every track shown (filtered list); the cast menu (`c`) gets
-  "Devices" (`a`); prompts are modal dialogs with `y`/`n`. A received
+- **Multi-selection** on every app, in "Tout" and inside a playlist.
+  Android: "Sélectionner" in a track's menu enters selection mode
+  (checkboxes, top bar "N sélectionnés", "Tout sélectionner", ✕ to leave,
+  "Envoyer vers…" button). iOS: a "Sélectionner" button in the navigation
+  bar of Tout and of a playlist, checked circles, bottom bar "Envoyer
+  vers…". A selection is sent without a playlist name.
+- Track menu: "Envoyer vers…" (that track alone).
+- Playlist menu: "Envoyer la playlist" on Android **and iOS**; only this
+  one sends the playlist name.
+- Terminal app (English, no playlists): `m` marks / unmarks the selected
+  track (a mark shown in the list, count in the footer), `e` sends the
+  marked tracks, or the selected one if none is marked, `E` sends every
+  track shown (filtered list), `M` clears the marks. The cast menu (`c`)
+  gets "Devices" (`a`); prompts are modal dialogs with `y`/`n`. A received
   playlist name is ignored there.
-- iOS: track menu, playlist menu, plus the two places above.
+
+Texts: `share-strings.md` (from the mockups, validated here) is the list
+every app uses, French and English. The sender's error messages name the
+other device; map `Error::kind()` to them (the core's own French `Display`
+is only a fallback):
+
+| kind | French | English (terminal) |
+|---|---|---|
+| `not_paired` | %s ne te connaît pas : ouvre Associer un appareil dessus, puis réessaie. | %s doesn't know you: open Pair a device on it, then try again. |
+| `wrong_code` | Code incorrect. | Wrong code. |
+| `code_changed` | Trop d'essais : un nouveau code est affiché sur %s. | Too many tries: a new code is shown on %s. |
+| `busy` | %s est déjà en train de recevoir. Réessaie dans un moment. | %s is already receiving. Try again in a moment. |
+| `disabled` | %s ne reçoit pas de morceaux. | %s doesn't receive tracks. |
+| `declined` | %s a refusé. | %s declined. |
+| `timeout` | %s n'a pas répondu. | %s didn't answer. |
+| `cancelled` | Envoi annulé. | Sending cancelled. |
+| `failed` | Échec du téléchargement : %s | Download failed: %s |
+| `too_large` | Trop de morceaux (500 au plus) ou fichier trop gros. | Too many tracks (500 at most) or file too big. |
+| `io` | %s n'est plus joignable. Vérifie que vous êtes sur le même Wi-Fi. | Can't reach %s. Check you're on the same Wi-Fi. |
+| `protocol` | %s a une version incompatible : mets les deux applis à jour. | %s runs an incompatible version: update both apps. |
 
 ## Ownership and coordination
 
