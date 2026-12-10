@@ -143,7 +143,8 @@ SHA-256, then moved into the library folder under a cleaned name (no path
 separators or control characters, `name (2).ext` on clash). The file is kept
 as is (tags, cover and format inside it); nothing is re-encoded. If the
 offer has a playlist name, the received tracks (and the `Have` ones) are
-added to a playlist of that name, created if missing.
+added to a playlist of that name (compared case-insensitively), created
+if missing.
 
 Library folders: terminal `<Music>/thigh-high`; iOS the app's Documents
 library; Android receives into a private inbox (`files/share-inbox`, as
