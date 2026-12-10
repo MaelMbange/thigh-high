@@ -136,7 +136,10 @@ fun PlaylistsScreen(
         label = "playlist",
     ) { playlist ->
         if (playlist == null) {
-            PlaylistGrid(playlists, library, onOpen = { onOpen(it.id) }, onCreate = onCreate, onDelete = onDelete, onArrange = onArrange)
+            // Below the app bar; the detail draws its own bar over that room.
+            Box(Modifier.fillMaxSize().padding(top = LocalTopPad.current)) {
+                PlaylistGrid(playlists, library, onOpen = { onOpen(it.id) }, onCreate = onCreate, onArrange = onArrange)
+            }
         } else {
             PlaylistDetail(
                 playlist,
@@ -164,7 +167,7 @@ fun PlaylistsScreen(
  *
  * A long press then a drag moves a playlist: the others make room as it
  * goes, and the order is kept when it is let go. A long press without
- * moving offers to delete it, as before.
+ * moving does nothing: a playlist is deleted only from its own menu.
  */
 @Composable
 private fun PlaylistGrid(
@@ -172,11 +175,9 @@ private fun PlaylistGrid(
     library: List<Track>,
     onOpen: (Playlist) -> Unit,
     onCreate: (String) -> Unit,
-    onDelete: (Playlist) -> Unit,
     onArrange: (List<String>) -> Unit,
 ) {
     var naming by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf<Playlist?>(null) }
     val inLibrary = remember(library) { library.mapTo(HashSet()) { it.id } }
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -199,13 +200,9 @@ private fun PlaylistGrid(
     }
 
     fun finish() {
-        val id = dragged ?: return
+        dragged ?: return
         dragged = null
-        if (moved) {
-            onArrange(order.map { it.id })
-        } else {
-            deleting = order.firstOrNull { it.id == id }
-        }
+        if (moved) onArrange(order.map { it.id })
     }
 
     LazyVerticalGrid(
@@ -373,16 +370,6 @@ private fun PlaylistGrid(
                 onCreate(it)
             },
             onDismiss = { naming = false },
-        )
-    }
-    deleting?.let { playlist ->
-        DeletePlaylistDialog(
-            playlist,
-            onConfirm = {
-                deleting = null
-                onDelete(playlist)
-            },
-            onDismiss = { deleting = null },
         )
     }
 }

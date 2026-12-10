@@ -39,6 +39,9 @@ import io.github.maelmbange.thighhigh.ui.paperGrain
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -302,7 +305,18 @@ class MainActivity : ComponentActivity() {
             modifier = Modifier.background(pageGlow),
             containerColor = Color.Transparent,
             topBar = {
-                if (!detailOpen) TopAppBar(
+                // The bar's room stays when a playlist or the favorites open, so
+                // the pages never jump while one slides over the other: each page
+                // takes that room itself (LocalTopPad), the details draw over it.
+                var barHeight by remember { mutableIntStateOf(0) }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = with(pageDensity) { barHeight.toDp() })
+                        .onSizeChanged { if (it.height > barHeight) barHeight = it.height },
+                ) {
+                AnimatedVisibility(!detailOpen, enter = fadeIn(tween(220)), exit = fadeOut(tween(220))) {
+                TopAppBar(
                     // Tinted by the cover like the rest of the interface; the home
                     // screen's glow starts from this same color below it.
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -393,6 +407,8 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                 )
+                }
+                }
             },
             bottomBar = {
                 Column {
@@ -446,14 +462,20 @@ class MainActivity : ComponentActivity() {
             // behind them, and keep that much room at their end.
             val bottomPad = padding.calculateBottomPadding()
             Box(Modifier.fillMaxSize()) {
-            androidx.compose.runtime.CompositionLocalProvider(io.github.maelmbange.thighhigh.ui.LocalBottomPad provides bottomPad) {
+            val topPad = padding.calculateTopPadding()
+            androidx.compose.runtime.CompositionLocalProvider(
+                io.github.maelmbange.thighhigh.ui.LocalBottomPad provides bottomPad,
+                io.github.maelmbange.thighhigh.ui.LocalTopPad provides topPad,
+            ) {
             HorizontalPager(
                 pagerState,
-                Modifier.padding(top = if (detailOpen) 0.dp else padding.calculateTopPadding()),
                 key = { Tab.entries[it] },
             ) { page ->
               val tab = Tab.entries[page]
-              Box(Modifier.fillMaxSize()) {
+              // Pages below the bar keep clear of it; the playlists and the
+              // home views place themselves (their details draw their own bar).
+              val pagePad = if (tab == Tab.Download || (tab == Tab.Library && !granted)) topPad else 0.dp
+              Box(Modifier.fillMaxSize().padding(top = pagePad)) {
                 when (tab) {
                     Tab.Library -> if (granted) {
                       BackHandler(enabled = homeView != HomeView.Home && pagerState.currentPage == Tab.Library.ordinal) {
@@ -474,6 +496,7 @@ class MainActivity : ComponentActivity() {
                           },
                           label = "home",
                       ) { view ->
+                      Box(Modifier.fillMaxSize().padding(top = if (view == HomeView.Favorites) 0.dp else topPad)) {
                       when (view) {
                       HomeView.Home -> HomeScreen(
                           favoritesCount = remember(favorites, tracks) { favorites.tracks(tracks.orEmpty()).size },
@@ -543,6 +566,7 @@ class MainActivity : ComponentActivity() {
                             onQueryChange = { viewModel.query.value = it },
                             onShufflePlay = viewModel::shufflePlay,
                         )
+                      }
                       }
                       }
 

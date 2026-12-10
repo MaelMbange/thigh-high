@@ -157,7 +157,8 @@ fun HomeScreen(
                         coverIds = playlist.trackIds.filter { it in inLibrary },
                         modifier = Modifier.weight(1f),
                         onClick = { onOpenPlaylist(playlist) },
-                        onLongClick = { deleting = playlist },
+                        // Deleting is only offered in the playlist's own menu.
+                        onLongClick = {},
                     )
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -196,6 +197,9 @@ fun HomeScreen(
  * tab bar): lists scroll under it and keep this much room at their end.
  */
 val LocalBottomPad = androidx.compose.runtime.compositionLocalOf { 0.dp }
+
+/** Room the app bar keeps above the pages, even while a detail page hides it. */
+val LocalTopPad = androidx.compose.runtime.compositionLocalOf { 0.dp }
 
 @Composable
 fun barTint(): Color = lerp(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.primary, 0.16f)
