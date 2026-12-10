@@ -260,10 +260,18 @@ internal fun Color.withHsl(lightness: Float, maxSaturation: Float): Color {
     return Color(androidx.core.graphics.ColorUtils.HSLToColor(hsl))
 }
 
+/**
+ * How light the painterly cover colors are (dark and light mode) and how
+ * saturated they may stay: vivid enough that a red cover still reads red.
+ */
+internal const val PAINT_DARK_L = 0.64f
+internal const val PAINT_LIGHT_L = 0.44f
+internal const val PAINT_SAT = 0.80f
+
 /** The cover palette as the painterly style shows it: inked hues that read on paper. */
 fun CoverPalette.styled(): CoverPalette = when {
-    Painterly.on && Painterly.isDark -> CoverPalette(primary.pastel(0.72f, 0.5f), secondary.pastel(0.74f, 0.45f), tertiary.pastel(0.72f, 0.45f))
-    Painterly.on -> CoverPalette(primary.inked(0.42f), secondary.inked(0.38f), tertiary.inked(0.38f))
+    Painterly.on && Painterly.isDark -> CoverPalette(primary.pastel(PAINT_DARK_L, PAINT_SAT), secondary.pastel(PAINT_DARK_L, PAINT_SAT), tertiary.pastel(PAINT_DARK_L, PAINT_SAT))
+    Painterly.on -> CoverPalette(primary.inked(PAINT_LIGHT_L, PAINT_SAT), secondary.inked(PAINT_LIGHT_L, PAINT_SAT), tertiary.inked(PAINT_LIGHT_L, PAINT_SAT))
     !Painterly.isDark -> CoverPalette(primary.inked(0.40f, 0.75f), secondary.inked(0.38f, 0.7f), tertiary.inked(0.38f, 0.7f))
     else -> this
 }

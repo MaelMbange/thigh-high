@@ -539,7 +539,7 @@ fun PlayerScreen(
                 onClick = onTogglePlay,
                 modifier = Modifier.size(72.dp).pulse(bass, 3f).inkOutline(36.dp, 0.85f),
                 shape = if (Painterly.on) WobblyShape(36.dp, Painterly.strength, 7) else IconButtonDefaults.filledShape,
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (Painterly.on) MaterialTheme.colorScheme.primaryContainer else palette.tertiary, contentColor = if (Painterly.on) MaterialTheme.colorScheme.onPrimaryContainer else contentOn(palette.tertiary)),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.tertiary, contentColor = contentOn(palette.tertiary)),
             ) {
                 if (playback.isPlaying) Icon(Icons.Default.Pause, stringResource(R.string.pause), Modifier.size(40.dp))
                 else Icon(Icons.Default.PlayArrow, stringResource(R.string.play), Modifier.size(40.dp))
@@ -728,11 +728,10 @@ private fun SeekBar(
                 val h = (minHeight + level * (maxHeight - minHeight)).coerceAtMost(ceiling)
                 val played = x + barWidth / 2 <= playedX
                 val color = when {
-                    // Painterly: the played part in the cover's main color, the
-                    // rest a plain gray, so they never blend on a pale cover.
-                    Painterly.on && played -> lerp(palette.primary, palette.tertiary, level.coerceAtMost(1f) * 0.6f)
-                    Painterly.on -> Painterly.InkSoft.copy(alpha = if (Painterly.isDark) 0.28f else 0.22f)
+                    // The played part in the same colors in both styles; in
+                    // painterly the rest is a plain gray, never blending with it.
                     played -> lerp(palette.secondary, palette.tertiary, level.coerceAtMost(1f))
+                    Painterly.on -> Painterly.InkSoft.copy(alpha = if (Painterly.isDark) 0.28f else 0.22f)
                     else -> palette.secondary.copy(alpha = 0.25f)
                 }
                 drawRoundRect(
@@ -1141,7 +1140,7 @@ internal fun LivePlayerScreen(
         Button(
             onClick = onStop,
             modifier = Modifier.fillMaxWidth().pulse(bass, 1f),
-            colors = ButtonDefaults.buttonColors(containerColor = if (Painterly.on) MaterialTheme.colorScheme.primaryContainer else palette.tertiary, contentColor = if (Painterly.on) MaterialTheme.colorScheme.onPrimaryContainer else contentOn(palette.tertiary)),
+            colors = ButtonDefaults.buttonColors(containerColor = palette.tertiary, contentColor = contentOn(palette.tertiary)),
         ) {
             Text(stringResource(when {
                 jam?.host == true -> R.string.jam_stop

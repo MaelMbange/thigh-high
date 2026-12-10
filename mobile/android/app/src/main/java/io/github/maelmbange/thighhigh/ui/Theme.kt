@@ -123,9 +123,9 @@ private fun painterlyColors(palette: CoverPalette, dark: Boolean): androidx.comp
     val spec = tween<Color>(600)
     // By day: inked hues on paper and pastel washes. At night: pastel hues on
     // the dark paper and deep washes.
-    val primary by animateColorAsState(if (dark) palette.primary.pastel(0.72f, 0.5f) else palette.primary.inked(0.42f), spec, label = "primary")
-    val secondary by animateColorAsState(if (dark) palette.secondary.pastel(0.74f, 0.45f) else palette.secondary.inked(0.38f), spec, label = "secondary")
-    val tertiary by animateColorAsState(if (dark) palette.tertiary.pastel(0.72f, 0.45f) else palette.tertiary.inked(0.36f), spec, label = "tertiary")
+    val primary by animateColorAsState(if (dark) palette.primary.pastel(PAINT_DARK_L, PAINT_SAT) else palette.primary.inked(PAINT_LIGHT_L, PAINT_SAT), spec, label = "primary")
+    val secondary by animateColorAsState(if (dark) palette.secondary.pastel(PAINT_DARK_L, PAINT_SAT) else palette.secondary.inked(PAINT_LIGHT_L, PAINT_SAT), spec, label = "secondary")
+    val tertiary by animateColorAsState(if (dark) palette.tertiary.pastel(PAINT_DARK_L, PAINT_SAT) else palette.tertiary.inked(PAINT_LIGHT_L, PAINT_SAT), spec, label = "tertiary")
     val wash by animateColorAsState(if (dark) palette.primary.withHsl(0.36f, 0.32f) else palette.primary.pastel(0.80f), spec, label = "wash")
     val washTertiary by animateColorAsState(if (dark) palette.tertiary.withHsl(0.34f, 0.3f) else palette.tertiary.pastel(0.82f), spec, label = "washTertiary")
     val ink = Painterly.Ink
