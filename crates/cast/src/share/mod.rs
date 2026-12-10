@@ -158,6 +158,8 @@ impl From<wire::Reject> for Error {
             wire::Reject::Protocol => Error::Protocol,
             wire::Reject::Busy => Error::Busy,
             wire::Reject::Disabled => Error::Disabled,
+            wire::Reject::Declined => Error::Declined,
+            wire::Reject::Timeout => Error::Timeout,
         }
     }
 }

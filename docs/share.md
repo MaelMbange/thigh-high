@@ -1,6 +1,6 @@
 # Sharing tracks between devices ("Partager")
 
-Status: **spec v1.2, 2026-12-10** (core implemented in `crates/cast/src/share`) — the reference every app implements against
+Status: **spec v1.3, 2026-12-10** (v1.3 = Mael's feedback after testing, 21:49) (core implemented in `crates/cast/src/share`) — the reference every app implements against
 (terminal app, Android, iOS/Flutter). A change to anything here goes through
 the thread that owns this spec first; an app that has to deviate says so
 there instead of improvising.
@@ -16,8 +16,10 @@ Nobody can push a file onto a device without its owner's consent:
 
 1. A device only talks to devices it was **paired** with, once, by typing a
    6-digit code shown on the other one (same SPAKE2 scheme as the broadcast).
-2. Pairing a new device is only possible while the receiver is in **pairing
-   mode** (opened by hand, closes after 2 minutes or once paired).
+2. Pairing a new device needs its owner's action: either they open
+   **pairing mode** by hand (closes after 2 minutes or once paired), or
+   they **accept a pairing request** sent from the other device; in both
+   cases a 6-digit code is then typed on the requesting device.
 3. Every transfer is **accepted by the receiver** on screen, unless its owner
    ticked "Accepter automatiquement" for that paired device.
 
@@ -63,9 +65,10 @@ The PC uses `mdns-sd` (feature `mdns`), Android `NsdManager`, iOS
 `NSLocalNetworkUsageDescription` and `NSBonjourServices` = `_thighhigh-share._tcp`
 in Info.plist).
 
-A device lists, in its device picker: paired devices that are visible
-(by `id`), then unpaired ones that have `pair=1`. Unpaired devices without
-`pair=1` are not shown.
+v1.3: the device picker (Envoyer vers…) lists **only paired devices**
+that are visible (by `id`). Unpaired devices appear on the **Appareils**
+screen only, under "À proximité" (every visible compatible device not yet
+paired, `pair=1` or not), each with "Associer".
 
 ## When a device is reachable ("Recevoir")
 
@@ -106,11 +109,18 @@ host  → client one of:
 The host asks for the code if it doesn't know the client's fingerprint *or*
 the client says `knows_you = false` (one side forgot the other): the pairing
 is redone and both sides store again. If the host isn't in pairing mode it
-answers `Rejected(NotPaired)` instead of `NeedCode`.
+answers `Rejected(NotPaired)` instead of `NeedCode` — except for
+`intent = Pair` (v1.3): the host then asks its owner ("<Nom> veut
+s'associer", 60 s, one request at a time, else `Busy`); accepted, it opens
+pairing mode with a new code, shows it, and answers `NeedCode`; refused or
+unanswered: `Rejected(Declined)` / `Rejected(Timeout)`. A Pair connection
+ends after `Welcome`. For an already paired device, `Pair` gets `Welcome`
+at once.
 
 `Rejected` reasons: `NotPaired`, `WrongCode`, `CodeChanged` (3 wrong codes,
 new code shown), `Protocol` (other version), `Busy` (already in a transfer
-or consent prompt), `Disabled` (Recevoir = Désactivé).
+or consent prompt), `Disabled` (Recevoir = Désactivé), `Declined` and
+`Timeout` (pairing request refused / unanswered).
 
 ### Sending (`intent = Send`)
 
@@ -184,6 +194,8 @@ then announce `port()` / `short_id()`. The app polls `poll_event()` /
 | `RelayDownload{id, url}` | run the downloader, `relay_progress(id, %)`, then `relay_done(id, Ok(Track)/Err(msg))` |
 | `RelayFinished{id, error, error_kind}` | result (`failed` carries the downloader's message in `error`) |
 | `Paired(device)` / `PairingClosed` | pairing mode UI |
+| `PairRequest{id, name, os}` | prompt "<Nom> veut s'associer à cet appareil" → `answer(id, accept, _)` |
+| `PairingOpened{code}` | (after an accepted request) show the code screen, as for pairing mode |
 
 Other calls: `open_pairing() -> code`, `pairing() -> (code, time left)`
 (the code changes after 3 wrong ones), `close_pairing()`, `devices()`,
@@ -191,7 +203,7 @@ Other calls: `open_pairing() -> code`, `pairing() -> (code, time left)`
 `set_relay(on)` (e.g. once yt-dlp is found), `set_known(Vec<KnownTrack>)` (library index, to spot duplicates by tags),
 `cancel(id)`, `stop()`.
 
-Sender: `share::connect_any(dir, addrs, name, os, Intent::Send|Relay)` →
+Sender: `share::connect_any(dir, addrs, name, os, Intent::Send|Relay|Pair)` →
 `Connected::Ready(Link)` or `Connected::NeedsCode(Pending)` → `pending.pair(code)`.
 Then `link.send(playlist, &[Track], progress, cancelled) -> Report` or
 `link.relay(url, library, known, status, progress, cancelled) -> Report`.
@@ -218,12 +230,13 @@ Every app gets the same five pieces; each follows its own current look
 1. **Envoyer vers…** — device picker sheet, opened from a track's menu,
    a multi-selection, or a playlist's menu ("Envoyer la playlist").
    Plus the **selection mode** itself (see Entry points). Lists
-   paired visible devices (name, os icon; **no** "accepte automatiquement"
-   badge here: the sender only knows its own setting for that device, not
-   whether the other one will ask — arbitrated 2026-12-10),
-   then "Associer un nouvel appareil" (devices in pairing mode).
-2. **Code d'association** — on the sender: 6-digit entry (same as the
-   broadcast's); on the receiver: the big code + countdown (pairing mode).
+   paired visible devices only (name, os icon, "Par défaut" on the
+   default device; **no** "accepte automatiquement" badge: the sender
+   only knows its own setting), then a row "Associer un appareil…" that
+   opens Appareils. No pairing happens in this sheet (v1.3).
+2. **Code d'association** — on the requesting device: 6-digit entry
+   (same as the broadcast's); on the other one: the big code + countdown
+   (pairing mode, opened by hand or by accepting a request).
 3. **Demande de réception** — on the receiver: "<Nom> veut t'envoyer
    N morceaux (taille)", first covers/titles, playlist name if any,
    [Refuser] [Accepter], countdown 60 s, checkbox "Toujours accepter de
@@ -231,9 +244,20 @@ Every app gets the same five pieces; each follows its own current look
    the app is in the background.
 4. **Transfert** — progress on both sides: current title, n/N, bytes,
    Annuler; result "12 reçus, 3 déjà présents".
-5. **Appareils** (in Settings, next to Diffusion): Recevoir des morceaux
-   (Désactivé / Mes appareils), "Associer un appareil", list of paired
-   devices with per-device "Accepter automatiquement" and "Oublier".
+5. **Appareils** (in Settings, next to Diffusion) — the one place for
+   pairing (v1.3): Recevoir des morceaux (Désactivé / Mes appareils);
+   "Mes appareils" (paired: per-device "Accepter automatiquement",
+   "Appareil par défaut", "Oublier"); "À proximité" (visible unpaired
+   devices). "Associer" on a nearby device offers two ways: **"Envoyer
+   une demande"** (the other owner gets "<Nom> veut s'associer"
+   [Refuser] [Accepter]; accepted, it shows a code that you type here)
+   or **"J'ai un code"** (the other device already shows its code in
+   pairing mode; type it). And "Afficher mon code" opens pairing mode on
+   this device (the former "Associer un appareil" button).
+6. **Demande d'association** — on the receiving side of a request:
+   "<Nom> (Android/iPhone/PC) veut s'associer à cet appareil", 60 s,
+   [Refuser] [Accepter] → code screen.
+7. **Envoi rapide** (v1.3, Android and iOS) — see below.
 
 iOS also wires its two "bientôt" places: "Synchroniser avec le PC" becomes
 "Échanger avec un appareil" (opens Appareils/Envoyer vers), and the relay
@@ -261,6 +285,29 @@ send them together, wherever they come from):
   gets "Devices" (`a`); prompts are modal dialogs with `y`/`n`. A received
   playlist name is ignored there.
 
+**Envoi rapide** (Mael, v1.3): swiping a track row **left → right**
+(the opposite of the right → left swipe that removes) sends that track at
+once to the **default device**, in "Tout" and in a playlist (not in
+selection mode, not in À suivre). The default device is the last device
+you sent to (any way of sending), kept per app; it can also be set on
+Appareils. If there is none, or it isn't visible now, the Envoyer vers…
+sheet opens; the device picked becomes the default. The row springs
+back, nothing else opens; an ephemeral snackbar/toast follows the send:
+"Envoi à %s…" → "Envoyé à %s" (or "%s : déjà présent", or the error text
+of the table below), never a modal. Waiting for the other side's consent
+shows "En attente de l'accord de %s…" in the same snackbar. Terminal
+app: `e` on the selected (or marked) tracks sends straight to the default
+device the same way (asks once with Send to… if there's none); `E` and
+Send to… still let you pick another one; `d` on Devices sets the default.
+
+**Never block on receiving** (v1.3, after Mael's test of the terminal
+app): host events are polled all the time, whatever screen is open;
+auto-accepted transfers and their results never open anything modal —
+they show as a short notification (snackbar / toast / a line in the
+terminal's footer for a few seconds) and the app stays usable, sending
+included, while a transfer runs. Only a consent prompt (offer, relay or
+pairing request) takes the foreground, and it closes by itself after 60 s.
+
 Extra texts (Android, to reuse on iOS): sender done "Envoyé à %s" +
 "%d envoyés, %d déjà présents"; receiver during transfer "Réception de
 %s"; sender waiting "En attente de l'accord de %s"; picker "Recherche des
@@ -285,7 +332,7 @@ is only a fallback):
 | `code_changed` | Trop d'essais : un nouveau code est affiché sur %s. | Too many tries: a new code is shown on %s. |
 | `busy` | %s est déjà en train de recevoir. Réessaie dans un moment. | %s is already receiving. Try again in a moment. |
 | `disabled` | %s ne reçoit pas de morceaux. | %s doesn't receive tracks. |
-| `declined` | %s a refusé. | %s declined. |
+| `declined` | %s a refusé. (pairing request: « %s a refusé l'association. ») | %s declined. |
 | `timeout` | %s n'a pas répondu. | %s didn't answer. |
 | `cancelled` | Envoi annulé. | Sending cancelled. |
 | `failed` | Échec du téléchargement : %s | Download failed: %s |

@@ -63,6 +63,9 @@ pub enum Intent {
     Send,
     /// To have a link downloaded and the track sent back.
     Relay,
+    /// To pair, asking the other device's owner first (no pairing mode
+    /// needed): once accepted it shows a code, typed here.
+    Pair,
 }
 
 /// A track on offer. The file itself follows in [`Message::Chunk`]s.
@@ -99,6 +102,10 @@ pub enum Reject {
     Busy,
     /// "Recevoir des morceaux" is off.
     Disabled,
+    /// The owner refused a pairing request.
+    Declined,
+    /// Nobody answered a pairing request in time.
+    Timeout,
 }
 
 impl Reject {
@@ -110,6 +117,8 @@ impl Reject {
             Reject::Protocol => 4,
             Reject::Busy => 5,
             Reject::Disabled => 6,
+            Reject::Declined => 7,
+            Reject::Timeout => 8,
         }
     }
 
@@ -120,6 +129,8 @@ impl Reject {
             3 => Reject::CodeChanged,
             5 => Reject::Busy,
             6 => Reject::Disabled,
+            7 => Reject::Declined,
+            8 => Reject::Timeout,
             _ => Reject::Protocol,
         }
     }
@@ -241,6 +252,7 @@ impl Message {
                 o.u8(match intent {
                     Intent::Send => 1,
                     Intent::Relay => 2,
+                    Intent::Pair => 3,
                 });
                 o.u8(*knows_you as u8);
             }
@@ -325,6 +337,7 @@ impl Message {
                 intent: match i.u8()? {
                     1 => Intent::Send,
                     2 => Intent::Relay,
+                    3 => Intent::Pair,
                     _ => return Err(invalid("unknown intent")),
                 },
                 knows_you: i.u8()? != 0,

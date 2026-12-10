@@ -79,6 +79,11 @@ pub fn connect(
         .map(|cert| identity::fingerprint(cert))
         .ok_or(Error::Protocol)?;
     let devices = Devices::new(dir);
+    if intent == Intent::Pair {
+        // The other owner may take the whole prompt to answer.
+        tls.sock
+            .set_read_timeout(Some(CONSENT_TIMEOUT + Duration::from_secs(15)))?;
+    }
     wire::write(
         &mut tls,
         &Message::Hello {
@@ -94,11 +99,14 @@ pub fn connect(
             let peer = devices.remember(&fingerprint, &name, os)?;
             Ok(Connected::Ready(Link { tls, peer }))
         }
-        Message::NeedCode => Ok(Connected::NeedsCode(Pending {
-            tls,
-            fingerprint,
-            dir: dir.to_path_buf(),
-        })),
+        Message::NeedCode => {
+            tls.sock.set_read_timeout(Some(READ_TIMEOUT))?;
+            Ok(Connected::NeedsCode(Pending {
+                tls,
+                fingerprint,
+                dir: dir.to_path_buf(),
+            }))
+        }
         Message::Rejected(why) => Err(why.into()),
         _ => Err(Error::Protocol),
     }
