@@ -143,8 +143,12 @@ as is (tags, cover and format inside it); nothing is re-encoded. If the
 offer has a playlist name, the received tracks (and the `Have` ones) are
 added to a playlist of that name, created if missing.
 
-Library folders: terminal `<Music>/thigh-high`; Android the app's library
-folder (same as downloads); iOS the app's Documents library.
+Library folders: terminal `<Music>/thigh-high`; iOS the app's Documents
+library; Android receives into a private inbox (`files/share-inbox`, as
+the Music folder refuses `.part` files) and files each `Received` track
+into `Music/thigh-high` through MediaStore, like a download. Duplicates
+are found with `set_known`: same file name and size, or same
+title + artist + duration.
 
 ### Relay (`intent = Relay`, from the iPhone mostly)
 
@@ -158,8 +162,7 @@ host  → client Offer {…}   client answers Answer{Accepted, Want…} without 
                (it asked for it), then Chunk/FileEnd/Stored/Done as above
 ```
 
-The downloaded file stays in the host's library too (it ran yt-dlp there),
-unless the host's owner ticked "Ne pas garder les morceaux relayés".
+The downloaded file stays in the host's library too (it ran yt-dlp there).
 Consent and auto-accept work exactly as for an offer. Keep-alive:
 `RelayStatus` at least every 10 s while downloading.
 
@@ -257,6 +260,13 @@ send them together, wherever they come from):
   track shown (filtered list), `M` clears the marks. The cast menu (`c`)
   gets "Devices" (`a`); prompts are modal dialogs with `y`/`n`. A received
   playlist name is ignored there.
+
+Extra texts (Android, to reuse on iOS): sender done "Envoyé à %s" +
+"%d envoyés, %d déjà présents"; receiver during transfer "Réception de
+%s"; sender waiting "En attente de l'accord de %s"; picker "Recherche des
+appareils sur le Wi-Fi…", Appareils empty "Aucun appareil associé pour
+l'instant.". "Associer un appareil" is disabled while Recevoir =
+Désactivé. Android is not a relay client (that's the iPhone's role).
 
 Relay prompt on the host: "Demande de téléchargement" / "%s te demande de
 télécharger :" + URL / "Le morceau lui est renvoyé une fois téléchargé."

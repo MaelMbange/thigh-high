@@ -117,6 +117,16 @@ pub(crate) fn already_have(library: &Path, item: &Item, known: &[KnownTrack]) ->
     if fs::metadata(&same_file).is_ok_and(|m| m.is_file() && m.len() == item.size) {
         return Some(same_file);
     }
+    // Same file name and size anywhere the app keeps its tracks.
+    let name = clean_name(&item.file_name);
+    if let Some(k) = known.iter().find(|k| {
+        k.path
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy() == name)
+            && fs::metadata(&k.path).is_ok_and(|m| m.len() == item.size)
+    }) {
+        return Some(k.path.clone());
+    }
     if item.title.is_empty() {
         return None;
     }
@@ -417,6 +427,23 @@ mod tests {
             duration_ms: 11_500,
         }];
         assert_eq!(already_have(&dir, &item, &known), Some(dir.join("z.opus")));
+        // Kept elsewhere (Android's Music folder): found by name and size.
+        let elsewhere = dir.join("music");
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::write(elsewhere.join("c.mp3"), b"abc").unwrap();
+        let item = Item {
+            file_name: "c.mp3".into(),
+            size: 3,
+            ..Item::default()
+        };
+        let known = [KnownTrack {
+            path: elsewhere.join("c.mp3"),
+            ..KnownTrack::default()
+        }];
+        assert_eq!(
+            already_have(&dir, &item, &known),
+            Some(elsewhere.join("c.mp3"))
+        );
         let _ = fs::remove_dir_all(dir);
     }
 }
