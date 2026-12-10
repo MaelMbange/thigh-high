@@ -259,6 +259,8 @@ fn wrong_codes_change_the_code() {
 fn a_forgotten_device_pairs_again() {
     let s = setup("forget", false);
     pair(&s);
+    // Both sides list each other, also without a host running.
+    assert_eq!(super::devices(&s.client_dir)[0].name, "PC de test");
     let id = s.host.devices()[0].id.clone();
     s.host.forget(&id).unwrap();
     assert!(matches!(connect(&s, Intent::Send), Err(Error::NotPaired)));

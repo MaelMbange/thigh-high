@@ -192,7 +192,9 @@ Sender: `share::connect_any(dir, addrs, name, os, Intent::Send|Relay)` →
 `Connected::Ready(Link)` or `Connected::NeedsCode(Pending)` → `pending.pair(code)`.
 Then `link.send(playlist, &[Track], progress, cancelled) -> Report` or
 `link.relay(url, library, known, status, progress, cancelled) -> Report`.
-Blocking: run on a worker thread; `closer()` stops it from another thread.
+Blocking: run on a worker thread; `closer()` (a `share::Closer`) stops it
+from another thread. Without a running host: `share::devices(dir)`,
+`share::set_auto_accept(dir, id, on)`, `share::forget(dir, id)`.
 Errors (`Error::kind()`): `not_paired`, `wrong_code`, `code_changed`,
 `busy`, `disabled`, `declined`, `timeout`, `cancelled`, `failed` (relay,
 with the downloader's message), `too_large`, `protocol`, `io`. Their
