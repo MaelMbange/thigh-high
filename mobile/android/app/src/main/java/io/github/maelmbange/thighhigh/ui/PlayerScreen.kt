@@ -726,8 +726,15 @@ private fun SeekBar(
                 val boost = 1f + (SEEK_GAIN - 1f) * exp(-(d * d) / (2f * sigma * sigma))
                 val level = bars[i] * boost
                 val h = (minHeight + level * (maxHeight - minHeight)).coerceAtMost(ceiling)
-                val color = if (x + barWidth / 2 <= playedX) lerp(palette.secondary, palette.tertiary, level.coerceAtMost(1f))
-                else palette.secondary.copy(alpha = 0.25f)
+                val played = x + barWidth / 2 <= playedX
+                val color = when {
+                    // Painterly: the played part in the cover's main color, the
+                    // rest a plain gray, so they never blend on a pale cover.
+                    Painterly.on && played -> lerp(palette.primary, palette.tertiary, level.coerceAtMost(1f) * 0.6f)
+                    Painterly.on -> Painterly.InkSoft.copy(alpha = if (Painterly.isDark) 0.28f else 0.22f)
+                    played -> lerp(palette.secondary, palette.tertiary, level.coerceAtMost(1f))
+                    else -> palette.secondary.copy(alpha = 0.25f)
+                }
                 drawRoundRect(
                     color,
                     topLeft = Offset(x, mid - h / 2),
@@ -738,7 +745,13 @@ private fun SeekBar(
             // The position dot stays on the center line while the bars move.
             val radius = 6.dp.toPx()
             val dot = Offset(playedX.coerceIn(radius, size.width - radius), mid)
-            drawCircle(Color.White, radius, dot)
+            if (Painterly.on) {
+                // A paper dot ringed in ink.
+                drawCircle(Painterly.CardHigh, radius * 1.15f, dot)
+                drawCircle(Painterly.Ink, radius * 1.15f, dot, style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx()))
+            } else {
+                drawCircle(Color.White, radius, dot)
+            }
             drawCircle(palette.tertiary, radius * 0.6f, dot)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
