@@ -355,6 +355,11 @@ the pairing."); a refusal reads "%s a refusé l'association." (terminal "%s
 declined the pairing."). While Recevoir = Désactivé, every pairing action
 (Afficher mon code, Associer on a nearby device) is greyed out. Discovery
 starts with the app, not at the first send.
+From the Android v1.3 build (all apps): "La réception depuis %s a
+échoué." (terminal "Receiving from %s failed.") when nothing was received
+and `Finished` has an error; the quick-send notice switches to "En
+attente de l'accord de %s…" after 1.5 s without progress (no explicit
+signal); the swipe also works in Favoris (it is a playlist).
 
 **Never block on receiving** (v1.3, after Mael's test of the terminal
 app): host events are polled all the time, whatever screen is open;
