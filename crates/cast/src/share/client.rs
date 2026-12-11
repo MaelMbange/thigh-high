@@ -169,6 +169,27 @@ impl Comparison {
         }
     }
 
+    /// Without blocking, while the code is shown: `Some` once the other
+    /// owner refused (`Declined`), let it time out, or left, so the screen
+    /// can say so before this owner confirms. Poll it every few hundred ms.
+    pub fn ended(&mut self) -> Option<Error> {
+        if self.tls.sock.set_nonblocking(true).is_err() {
+            return Some(Error::Protocol);
+        }
+        let mut byte = [0u8; 1];
+        let peeked = self.tls.sock.peek(&mut byte);
+        let _ = self.tls.sock.set_nonblocking(false);
+        match peeked {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => None,
+            Ok(0) | Err(_) => Some(Error::Io(io::ErrorKind::ConnectionAborted.into())),
+            Ok(_) => Some(match wire::read(&mut self.tls) {
+                Ok(Message::Rejected(why)) => why.into(),
+                Ok(_) => Error::Protocol,
+                Err(err) => Error::Io(err),
+            }),
+        }
+    }
+
     /// Lets another thread give up (also how to say "the codes differ").
     pub fn closer(&self) -> io::Result<Closer> {
         Ok(Closer(self.tls.sock.try_clone()?))
