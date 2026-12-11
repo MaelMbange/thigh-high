@@ -28,6 +28,10 @@ type Tls = StreamOwned<ClientConnection, TcpStream>;
 
 pub enum Connected {
     Ready(Link),
+    /// Pairing by request: show [`Comparison::code`], next to the other
+    /// device's name ("vérifie que <nom> affiche ce code"), then
+    /// [`Comparison::confirm`] once its owner saw the same code.
+    Compare(Comparison),
     /// The other device is in pairing mode: ask for its code, then
     /// [`Pending::pair`].
     NeedsCode(Pending),
@@ -79,6 +83,11 @@ pub fn connect(
         .map(|cert| identity::fingerprint(cert))
         .ok_or(Error::Protocol)?;
     let devices = Devices::new(dir);
+    if intent == Intent::Pair {
+        // The other owner may take the whole prompt to answer.
+        tls.sock
+            .set_read_timeout(Some(CONSENT_TIMEOUT + Duration::from_secs(15)))?;
+    }
     wire::write(
         &mut tls,
         &Message::Hello {
@@ -94,13 +103,75 @@ pub fn connect(
             let peer = devices.remember(&fingerprint, &name, os)?;
             Ok(Connected::Ready(Link { tls, peer }))
         }
-        Message::NeedCode => Ok(Connected::NeedsCode(Pending {
-            tls,
-            fingerprint,
-            dir: dir.to_path_buf(),
-        })),
+        Message::NeedCode => {
+            tls.sock.set_read_timeout(Some(READ_TIMEOUT))?;
+            Ok(Connected::NeedsCode(Pending {
+                tls,
+                fingerprint,
+                dir: dir.to_path_buf(),
+            }))
+        }
+        Message::PairCommit(commit) if intent == Intent::Pair => {
+            let ours = pairing::random::<32>();
+            wire::write(&mut tls, &Message::PairNonce(ours))?;
+            let Message::PairReveal(theirs) = wire::read(&mut tls)? else {
+                return Err(Error::Protocol);
+            };
+            if super::sha256(&theirs) != commit {
+                return Err(Error::Protocol);
+            }
+            let exported: [u8; 32] = tls
+                .conn
+                .export_keying_material([0u8; 32], pairing::EXPORTER_LABEL, None)
+                .map_err(io::Error::other)?;
+            Ok(Connected::Compare(Comparison {
+                code: super::comparison_code(&exported, &ours, &theirs),
+                tls,
+                fingerprint,
+                dir: dir.to_path_buf(),
+            }))
+        }
         Message::Rejected(why) => Err(why.into()),
         _ => Err(Error::Protocol),
+    }
+}
+
+/// Pairing by request: both screens show the same code.
+pub struct Comparison {
+    tls: Tls,
+    code: String,
+    fingerprint: [u8; 32],
+    dir: PathBuf,
+}
+
+impl Comparison {
+    /// The 6 digits to show; the other device shows the same ones unless
+    /// someone is in the middle.
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
+    /// This owner saw the same code on both screens: waits for the other
+    /// owner's answer (up to its prompt's time).
+    pub fn confirm(mut self) -> Result<Link, Error> {
+        wire::write(&mut self.tls, &Message::PairOk)?;
+        match wire::read(&mut self.tls)? {
+            Message::Welcome { name, os } => {
+                let peer = Devices::new(&self.dir).remember(&self.fingerprint, &name, os)?;
+                self.tls.sock.set_read_timeout(Some(READ_TIMEOUT))?;
+                Ok(Link {
+                    tls: self.tls,
+                    peer,
+                })
+            }
+            Message::Rejected(why) => Err(why.into()),
+            _ => Err(Error::Protocol),
+        }
+    }
+
+    /// Lets another thread give up (also how to say "the codes differ").
+    pub fn closer(&self) -> io::Result<Closer> {
+        Ok(Closer(self.tls.sock.try_clone()?))
     }
 }
 

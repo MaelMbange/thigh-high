@@ -25,7 +25,7 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-pub use client::{Closer, Connected, Link, Pending, connect, connect_any};
+pub use client::{Closer, Comparison, Connected, Link, Pending, connect, connect_any};
 pub use devices::Device;
 pub use files::{KnownTrack, Progress, Report, Track, clean_name};
 pub use host::{Host, HostConfig, HostEvent, Offer, RelayAsk};
@@ -73,6 +73,27 @@ pub fn set_auto_accept(dir: &Path, id: &str, on: bool) -> io::Result<bool> {
 /// [`Host::forget`] without a host.
 pub fn forget(dir: &Path, id: &str) -> io::Result<()> {
     devices::Devices::new(dir).forget(id)
+}
+
+/// The 6-digit code both screens show when pairing by request: bound to
+/// this TLS session (so a device in the middle gets another one) and to
+/// both nonces (the host committed to its own before seeing the client's).
+pub(crate) fn comparison_code(exported: &[u8; 32], client: &[u8; 32], host: &[u8; 32]) -> String {
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, exported);
+    let mut ctx = ring::hmac::Context::with_key(&key);
+    ctx.update(b"thigh-high share comparison v1");
+    ctx.update(client);
+    ctx.update(host);
+    let tag = ctx.sign();
+    let n = u32::from_be_bytes(tag.as_ref()[..4].try_into().expect("4 bytes")) % 1_000_000;
+    format!("{n:06}")
+}
+
+pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
+    ring::digest::digest(&ring::digest::SHA256, bytes)
+        .as_ref()
+        .try_into()
+        .expect("32 bytes")
 }
 
 #[derive(Debug)]
@@ -158,6 +179,8 @@ impl From<wire::Reject> for Error {
             wire::Reject::Protocol => Error::Protocol,
             wire::Reject::Busy => Error::Busy,
             wire::Reject::Disabled => Error::Disabled,
+            wire::Reject::Declined => Error::Declined,
+            wire::Reject::Timeout => Error::Timeout,
         }
     }
 }
