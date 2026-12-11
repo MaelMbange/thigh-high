@@ -1872,7 +1872,14 @@ impl App {
                     }
                 }
                 // A short note that goes away by itself: nothing to close.
-                match error_kind.map(|kind| share::received_error(&from.name, kind)) {
+                match error_kind.map(|kind| {
+                    if report.sent == 0 && kind != "cancelled" {
+                        // Nothing came: one plain line (docs/share.md).
+                        format!("Receiving from {} failed.", from.name)
+                    } else {
+                        share::received_error(&from.name, kind)
+                    }
+                }) {
                     Some(error) => self.show_toast(error, true),
                     None if report.sent + report.already == 0 => {}
                     None => {
