@@ -300,6 +300,21 @@ app: `e` on the selected (or marked) tracks sends straight to the default
 device the same way (asks once with Send to… if there's none); `E` and
 Send to… still let you pick another one; `d` on Devices sets the default.
 
+Arbitrated from the v1.3 mockups (canvas "14 · Partage v1.3"): the swipe
+sends past a threshold (mirror of delete), background in the primary
+colour with the send icon and the default device's name; from a swipe
+with no default, Envoyer vers… adds "L'appareil choisi recevra aussi les
+prochains glissés vers la droite."; snackbars "« %titre » envoyé à %s",
+waiting with [Annuler], "Déjà sur %s", received with [Voir]; Android
+gets an M3 Snackbar above the mini player (new SnackbarHost), iOS its
+toast(); "★ Par défaut" badge; a nearby device in pairing mode is
+subtitled "affiche un code"; the Associer choice is a bottom sheet
+(Android) / CupertinoActionSheet (iOS); playlist hint "…vers la gauche
+pour le retirer, vers la droite pour l'envoyer". Terminal Devices keys:
+Space auto-accept, `d` default, `o` forget, `p` pair (then `r` request /
+`c` code), `n` show my code; feedback in the bottom-right toast ("Sent to
+%s: %title"); Send to says "The device you pick becomes the default for e."
+
 **Never block on receiving** (v1.3, after Mael's test of the terminal
 app): host events are polled all the time, whatever screen is open;
 auto-accepted transfers and their results never open anything modal —
