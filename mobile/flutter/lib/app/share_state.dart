@@ -559,10 +559,10 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
       showNotice(ShareNotice('Réception annulée.', lead: NoticeLead.error));
       return;
     }
-    if (i.errorKind != null) {
+    if (i.errorKind != null && (r?.sent ?? 0) == 0) {
       showNotice(
         ShareNotice(
-          shareErrorText(i.errorKind, i.from, message: i.error),
+          'La réception depuis ${i.from} a échoué.',
           lead: NoticeLead.error,
         ),
       );
@@ -764,7 +764,7 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
       }
       final waiting =
           waitingSince != null &&
-          DateTime.now().difference(waitingSince).inMilliseconds > 800;
+          DateTime.now().difference(waitingSince).inMilliseconds > 1500;
       final text = waiting
           ? "En attente de l'accord de $name…"
           : 'Envoi à $name…';
