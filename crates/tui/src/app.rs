@@ -1532,7 +1532,7 @@ impl App {
                             return;
                         };
                         if !self.share.receive {
-                            self.status = "Turn on Receive tracks (r) to pair a device".into();
+                            self.status = "Turn on Receive tracks to pair.".into();
                         } else if !found.compatible {
                             self.show_toast(share::kind_text(&found.name, "protocol", ""), true);
                         } else {
@@ -1544,7 +1544,7 @@ impl App {
                         None => {
                             self.status = match &self.share.error {
                                 _ if !self.share.receive => {
-                                    "Turn on Receive tracks (r) to pair a device".into()
+                                    "Turn on Receive tracks to pair.".into()
                                 }
                                 Some(err) => format!("Devices: {err}"),
                                 None => "Still setting up, try again in a moment".into(),

@@ -1429,6 +1429,7 @@ fn draw_share(frame: &mut Frame, app: &mut App) {
             }
             for (k, found) in nearby.iter().enumerate() {
                 let hint = match (found.compatible, found.pairing) {
+                    _ if !app.share.receive => "",
                     (false, _) => "other version",
                     (true, true) => "p pair · shows a code",
                     (true, false) => "p pair",
@@ -1437,6 +1438,9 @@ fn draw_share(frame: &mut Frame, app: &mut App) {
                 let os = format!("{:<9}", share::os_label(found.os));
                 lines.push(if selected == Some(list.len() + k) {
                     highlight(format!("{name}{os}{hint}"))
+                } else if !app.share.receive {
+                    // Pairing needs receiving on: greyed out.
+                    dim(&format!("{name}{os}"))
                 } else {
                     Line::from(vec![
                         Span::from(name),
@@ -1446,7 +1450,11 @@ fn draw_share(frame: &mut Frame, app: &mut App) {
                 });
             }
             lines.push(Line::from(""));
-            lines.push(Line::from(button("Show my code (n)", false, colors)).centered());
+            lines.push(if app.share.receive {
+                Line::from(button("Show my code (n)", false, colors)).centered()
+            } else {
+                dim("Turn on Receive tracks to pair.").centered()
+            });
             frame.render_widget(Paragraph::new(lines), inner);
         }
         View::Pairing => {

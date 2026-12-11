@@ -302,11 +302,24 @@ impl Share {
                 .map(|identity| identity.short_id());
         }
         let own = self.own_id.clone();
-        self.found = browser
-            .poll()
-            .into_iter()
-            .filter(|f| Some(&f.id) != own.as_ref())
-            .collect();
+        let mut found: Vec<Found> = Vec::new();
+        for f in browser.poll() {
+            if Some(&f.id) == own.as_ref() {
+                continue;
+            }
+            // A device that announced again can show twice for a while,
+            // "Name" and "Name (2)": one row, the plain name.
+            match found.iter_mut().find(|g| g.id == f.id) {
+                Some(g) => {
+                    g.pairing |= f.pairing;
+                    if f.name.len() < g.name.len() {
+                        g.name = f.name;
+                    }
+                }
+                None => found.push(f),
+            }
+        }
+        self.found = found;
     }
 
     /// The devices to send to: paired ones that are visible (v1.3: pairing
