@@ -129,6 +129,11 @@ pub enum ShareEventKind {
     Relay,
     /// `id`, `error`, `error_kind`.
     RelayFinished,
+    /// An unpaired device asks to pair: `id`, `device` (name and os only,
+    /// `id`/`short_id` empty), `code` to compare. Answer with
+    /// [`ShareHost::answer`]; [`ShareEventKind::Paired`] follows once both
+    /// owners confirmed, [`ShareEventKind::PromptClosed`] if it timed out.
+    PairRequest,
 }
 
 /// A [`HostEvent`], flattened for Dart: the fields its kind uses are set.
@@ -148,6 +153,8 @@ pub struct ShareEvent {
     /// `Error::kind()` of `error`, to show the text of the spec's table.
     pub error_kind: Option<String>,
     pub url: Option<String>,
+    /// Pair request: the 6 digits both screens show.
+    pub code: Option<String>,
 }
 
 impl ShareEvent {
@@ -167,6 +174,7 @@ impl ShareEvent {
             error: None,
             error_kind: None,
             url: None,
+            code: None,
         }
     }
 }
@@ -224,6 +232,17 @@ fn event(e: HostEvent) -> Option<ShareEvent> {
             error,
             error_kind: error_kind.map(str::to_string),
             ..ShareEvent::new(K::Finished, id)
+        },
+        HostEvent::PairRequest { id, name, os, code } => ShareEvent {
+            device: Some(ShareDevice {
+                id: String::new(),
+                short_id: String::new(),
+                name,
+                os: os.as_str().to_string(),
+                auto_accept: false,
+            }),
+            code: Some(code),
+            ..ShareEvent::new(K::PairRequest, id)
         },
         HostEvent::Relay(ask) => ShareEvent {
             device: Some(ask.from.into()),
@@ -411,6 +430,11 @@ pub enum JobPhase {
     NeedsCode,
     /// Code sent, checking it.
     Pairing,
+    /// Pairing by request: show `compare_code` next to the other device's
+    /// name, then [`ShareJob::confirm_pair`] (or cancel: "les codes diffèrent").
+    Compare,
+    /// Code confirmed here, waiting for the other owner to touch "Associer".
+    Confirmed,
     /// Offer sent (or link asked), waiting for the other owner's answer.
     Waiting,
     /// Relay: the other device downloads the link.
@@ -429,6 +453,8 @@ pub struct JobStatus {
     /// The code typed was wrong (`wrong_code`) or a new one is shown
     /// (`code_changed`): ask again.
     pub code_error: Option<String>,
+    /// Phase `Compare`: the 6 digits to compare.
+    pub compare_code: Option<String>,
     /// Relay download percent.
     pub percent: u8,
     pub index: u32,
@@ -454,6 +480,7 @@ impl JobStatus {
             phase: JobPhase::Connecting,
             peer: None,
             code_error: None,
+            compare_code: None,
             percent: 0,
             index: 0,
             title: String::new(),
@@ -518,6 +545,8 @@ enum Work {
         library: PathBuf,
         known: Vec<KnownTrack>,
     },
+    /// "Envoyer une demande": pair only, nothing sent.
+    Pair,
 }
 
 /// Sending tracks to a device, or asking it to download a link. Runs on a
@@ -577,6 +606,15 @@ impl ShareJob {
         )
     }
 
+    /// Asks the device at `addrs` to pair ("Envoyer une demande"): phase
+    /// `Compare` shows the code, then `Confirmed`, `Done` once paired. If
+    /// the other device shows its code instead, phase `NeedsCode` as for a
+    /// send.
+    #[frb(sync)]
+    pub fn pair(dir: String, addrs: Vec<String>, name: String) -> ShareJob {
+        Self::run(dir, addrs, name, Intent::Pair, Work::Pair)
+    }
+
     fn run(dir: String, addrs: Vec<String>, name: String, intent: Intent, work: Work) -> ShareJob {
         let shared = Arc::new(JobShared {
             status: Mutex::new(JobStatus::new()),
@@ -612,6 +650,14 @@ impl ShareJob {
         }
     }
 
+    /// Phase `Compare`: this owner saw the same code on both screens.
+    #[frb(sync)]
+    pub fn confirm_pair(&self) {
+        if let Some(codes) = self.0.codes.lock().unwrap().as_ref() {
+            let _ = codes.send(Some(String::new()));
+        }
+    }
+
     /// Stops at once (the other side deletes the partial file).
     #[frb(sync)]
     pub fn cancel(&self) {
@@ -644,6 +690,19 @@ fn job_thread(
         job.set(|s| s.phase = JobPhase::Connecting);
         match share::connect_any(dir, addrs, name, Os::Ios, intent)? {
             Connected::Ready(link) => break link,
+            Connected::Compare(comparison) => {
+                *job.closer.lock().unwrap() = comparison.closer().ok();
+                let code = comparison.code().to_string();
+                job.set(|s| {
+                    s.phase = JobPhase::Compare;
+                    s.compare_code = Some(code);
+                });
+                if wait_code(&codes, job).is_none() {
+                    return Err(Error::Cancelled);
+                }
+                job.set(|s| s.phase = JobPhase::Confirmed);
+                break comparison.confirm()?;
+            }
             Connected::NeedsCode(pending) => {
                 *job.closer.lock().unwrap() = pending.closer().ok();
                 job.set(|s| s.phase = JobPhase::NeedsCode);
@@ -675,6 +734,11 @@ fn job_thread(
     let cancelled = || job.cancelled.load(Ordering::Relaxed);
     let mut progress = |p: &Progress| job.progress(p);
     let report = match work {
+        Work::Pair => {
+            link.close();
+            job.set(|s| s.phase = JobPhase::Done);
+            return Ok(());
+        }
         Work::Send { playlist, tracks } => {
             link.send(playlist.as_deref(), &tracks, &mut progress, &cancelled)?
         }
@@ -902,6 +966,42 @@ mod tests {
         job.cancel();
         let s = wait_job(&job, |s| s.phase == JobPhase::Failed);
         assert_eq!(s.error_kind.as_deref(), Some("cancelled"));
+        host.stop();
+    }
+
+    /// "Envoyer une demande": same code on both sides, both confirm.
+    #[test]
+    fn pairs_by_request() {
+        let host = ShareHost::start(
+            temp("r-rx").to_string_lossy().into(),
+            "PC".into(),
+            temp("r-lib").to_string_lossy().into(),
+        )
+        .unwrap();
+        let tx = temp("r-tx");
+        let addr = format!("127.0.0.1:{}", host.port());
+        let job = ShareJob::pair(tx.to_string_lossy().into(), vec![addr.clone()], "iPhone".into());
+        let s = wait_job(&job, |s| s.phase == JobPhase::Compare);
+        let ask = wait_event(&host, |e| e.kind == ShareEventKind::PairRequest);
+        assert_eq!(ask.code, s.compare_code);
+        assert_eq!(ask.device.as_ref().unwrap().name, "iPhone");
+        job.confirm_pair();
+        wait_job(&job, |s| s.phase == JobPhase::Confirmed);
+        host.answer(ask.id, true, false);
+        let s = wait_job(&job, |s| matches!(s.phase, JobPhase::Done | JobPhase::Failed));
+        assert_eq!(s.phase, JobPhase::Done, "{s:?}");
+        wait_event(&host, |e| e.kind == ShareEventKind::Paired);
+        assert_eq!(paired_devices(tx.to_string_lossy().into()).len(), 1);
+
+        // Refused by the other owner.
+        let tx2 = temp("r-tx2");
+        let job = ShareJob::pair(tx2.to_string_lossy().into(), vec![addr], "iPad".into());
+        wait_job(&job, |s| s.phase == JobPhase::Compare);
+        let ask = wait_event(&host, |e| e.kind == ShareEventKind::PairRequest);
+        job.confirm_pair();
+        host.answer(ask.id, false, false);
+        let s = wait_job(&job, |s| s.phase == JobPhase::Failed);
+        assert_eq!(s.error_kind.as_deref(), Some("declined"));
         host.stop();
     }
 

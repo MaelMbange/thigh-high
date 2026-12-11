@@ -70,6 +70,7 @@ class ShellState extends State<Shell> {
         if (_tab != 0) setState(() => _tab = 0);
       },
       child: IncomingWatcher(
+        bottom: pad + 8,
         child: Scaffold(
           backgroundColor: Shade.background,
           body: Stack(

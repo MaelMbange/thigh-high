@@ -164,25 +164,75 @@ void main() {
     expect(find.text('Toujours accepter de cet appareil'), findsOneWidget);
     await settle(3); // the sheet slides in
     await tester.tap(find.text('Accepter'));
+    // Never blocking: the prompt closes, a notice follows.
     for (
       var i = 0;
-      i < 30 && find.text('Reçu de Wetwork').evaluate().isEmpty;
+      i < 30 && find.textContaining('Reçu de Wetwork').evaluate().isEmpty;
       i++
     ) {
       await settle(1);
     }
     expect(
-      find.text('Reçu de Wetwork'),
+      find.text('Reçu de Wetwork : 1 morceau'),
       findsOneWidget,
       reason:
           '${share.incoming?.stage} ${job.status().phase} ${job.status().errorKind}',
     );
-    expect(find.text('1 reçu'), findsOneWidget);
-    expect(find.text('Voir la playlist'), findsOneWidget);
-    await tester.tap(find.text('Fermer'));
+    expect(find.text('Voir'), findsOneWidget);
+    expect(find.text('Accepter'), findsNothing);
     await settle(2);
-    expect(find.text('Gang Gang'), findsOneWidget);
     expect(app.userPlaylists.single.name, 'Gang Gang');
+
+    // Swipe to the right with no default device: Envoyer vers… with the hint.
+    await tester.drag(find.text('Blue Hour'), const Offset(300, 0));
+    await settle(3);
+    expect(
+      find.text(
+        "L'appareil choisi recevra aussi les prochains glissés vers la droite.",
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Associer un appareil…'), findsOneWidget);
+    await tester.tap(find.text('Annuler').last);
+    await settle(3);
+
+    // A pairing request: the same code on both sides, both confirm.
+    late ShareJob ask;
+    await tester.runAsync(() async {
+      ask = ShareJob.pair(
+        dir: '${root.path}/galaxy-data',
+        addrs: ['127.0.0.1:${share.port}'],
+        name: 'Galaxy de Léa',
+      );
+      while (ask.status().phase != JobPhase.compare) {
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      }
+    });
+    for (var i = 0; i < 30 && find.text('Associer').evaluate().isEmpty; i++) {
+      await settle(1);
+    }
+    expect(
+      find.text("Galaxy de Léa veut s'associer à cet iPhone"),
+      findsOneWidget,
+    );
+    final code = ask.status().compareCode!;
+    expect(
+      find.text('${code.substring(0, 3)} ${code.substring(3)}'),
+      findsOneWidget,
+    );
+    await settle(3);
+    ask.confirmPair();
+    await tester.tap(find.text('Associer'));
+    for (
+      var i = 0;
+      i < 30 && find.text('Associé à Galaxy de Léa').evaluate().isEmpty;
+      i++
+    ) {
+      await settle(1);
+    }
+    expect(find.text('Associé à Galaxy de Léa'), findsOneWidget);
+    expect(ask.status().phase, JobPhase.done);
+    expect(share.paired.length, 2);
 
     // Appareils: the PC, with its switch and "Oublier".
     nav.currentState!.push(
@@ -194,9 +244,14 @@ void main() {
       ),
     );
     await settle(3);
-    expect(find.text('APPAREILS ASSOCIÉS · 1'), findsOneWidget);
+    expect(find.text('MES APPAREILS · 2'), findsOneWidget);
     expect(find.text('Wetwork'), findsOneWidget);
-    expect(find.text('Accepter automatiquement'), findsOneWidget);
+    expect(find.text('Accepter automatiquement'), findsNWidgets(2));
+    expect(find.text('Par défaut'), findsNothing);
+    await tester.tap(find.text('Appareil par défaut').first);
+    await settle(1);
+    expect(find.text('Par défaut'), findsOneWidget);
+    expect(app.settings.shareDefault, isNotNull);
     await tester.runAsync(() async {
       share.dispose();
     });

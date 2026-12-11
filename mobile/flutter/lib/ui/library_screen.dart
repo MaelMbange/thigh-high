@@ -214,20 +214,29 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               SliverList.builder(
                 itemCount: tracks.length,
-                itemBuilder: (context, i) => TrackRow(
-                  track: tracks[i],
-                  selected: selection?.contains(tracks[i].id),
-                  onTap: selection != null
-                      ? () => _toggle(tracks[i].id)
-                      : () => app.player.playList(
-                          tracks,
-                          tracks[i],
-                          librarySource,
-                        ),
-                  onActions: () => showTrackActions(context, tracks[i]),
-                  onLongPress: () =>
-                      setState(() => _selection = {tracks[i].id}),
-                ),
+                itemBuilder: (context, i) {
+                  final row = TrackRow(
+                    track: tracks[i],
+                    selected: selection?.contains(tracks[i].id),
+                    onTap: selection != null
+                        ? () => _toggle(tracks[i].id)
+                        : () => app.player.playList(
+                            tracks,
+                            tracks[i],
+                            librarySource,
+                          ),
+                    onActions: () => showTrackActions(context, tracks[i]),
+                    onLongPress: () =>
+                        setState(() => _selection = {tracks[i].id}),
+                  );
+                  // No swipe while selecting.
+                  if (selection != null) return row;
+                  return Swipeable(
+                    key: ValueKey(tracks[i].id),
+                    onSend: () => quickSend(context, tracks[i]),
+                    child: row,
+                  );
+                },
               ),
               if (selection != null)
                 const SliverToBoxAdapter(child: SizedBox(height: 64)),

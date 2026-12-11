@@ -66,6 +66,47 @@ class Incoming {
   String get from => offer.device?.name ?? '';
 }
 
+/// "%s veut s'associer à cet appareil": the prompt of a pairing request.
+class PairAsk {
+  PairAsk(this.event)
+    : deadline = DateTime.now().add(const Duration(seconds: 60));
+
+  final ShareEvent event;
+  final DateTime deadline;
+
+  BigInt get id => event.id;
+  String get from => event.device?.name ?? '';
+  String get os => event.device?.os ?? 'pc';
+  String get code => event.code ?? '';
+}
+
+/// What a notice shows before its text.
+enum NoticeLead { none, spinner, done, error, cover }
+
+/// A short notification over the app (the toast of the mockups): sending
+/// with a swipe, receiving in the background. Never modal.
+class ShareNotice {
+  ShareNotice(
+    this.text, {
+    this.lead = NoticeLead.none,
+    this.action,
+    this.onAction,
+    this.cover,
+    this.sticky = false,
+  });
+
+  final String text;
+  final NoticeLead lead;
+  final String? action;
+  final VoidCallback? onAction;
+
+  /// Small JPEG (a received track's cover).
+  final List<int>? cover;
+
+  /// Stays until replaced (something is running).
+  final bool sticky;
+}
+
 /// A link a device downloads for this iPhone (the "relais").
 class RelayTask {
   RelayTask(this.url, this.device, this.job);
@@ -121,6 +162,16 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
   /// Set when a device just paired in pairing mode (the sheet closes).
   ShareDevice? justPaired;
 
+  /// A device asks to pair with this iPhone (prompt shown over the app).
+  PairAsk? pairAsk;
+
+  /// The notice shown at the bottom, if any.
+  ShareNotice? notice;
+  Timer? _noticeTimer;
+
+  /// Opens a page of the app ("Voir"): set by the shell.
+  void Function(String? playlistId)? openReceived;
+
   final relays = <RelayTask>[];
 
   String get dir => dataDir.path;
@@ -138,20 +189,55 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
 
   bool isPaired(NearDevice d) => paired.any((p) => p.shortId == d.shortId);
 
-  /// For "Envoyer vers…": paired visible devices, then unpaired ones in
-  /// pairing mode (docs/share.md, Discovery).
-  (List<NearDevice>, List<NearDevice>) pickable({bool relayOnly = false}) {
-    final mine = <NearDevice>[];
-    final pairing = <NearDevice>[];
-    for (final d in near) {
-      if (relayOnly && !d.relay) continue;
-      if (isPaired(d)) {
-        mine.add(d);
-      } else if (d.pairing) {
-        pairing.add(d);
-      }
+  /// For "Envoyer vers…": the paired devices on the Wi-Fi (v1.3: pairing
+  /// happens in Appareils only).
+  List<NearDevice> pickable({bool relayOnly = false}) => [
+    for (final d in near)
+      if (isPaired(d) && (!relayOnly || d.relay)) d,
+  ];
+
+  /// "À proximité" in Appareils: visible devices not paired yet.
+  List<NearDevice> get nearUnpaired => [
+    for (final d in near)
+      if (!isPaired(d)) d,
+  ];
+
+  /// The device a swipe to the right sends to (short id), if any.
+  String? get defaultId => app.settings.shareDefault;
+
+  /// Its name, visible or not (for the swipe's background).
+  String? get defaultName {
+    final id = defaultId;
+    if (id == null) return null;
+    return paired.where((p) => p.shortId == id).firstOrNull?.name;
+  }
+
+  /// The default device if it is on the Wi-Fi now.
+  NearDevice? get defaultDevice {
+    final id = defaultId;
+    if (id == null || defaultName == null) return null;
+    return near.where((d) => d.shortId == id).firstOrNull;
+  }
+
+  void setDefault(String? shortId) {
+    if (app.settings.shareDefault == shortId) return;
+    app.settings.update((s) => s.shareDefault = shortId);
+    notifyListeners();
+  }
+
+  /// Shows a notice; a non-sticky one goes away after a few seconds.
+  void showNotice(ShareNotice? n) {
+    _noticeTimer?.cancel();
+    notice = n;
+    if (n != null && !n.sticky) {
+      _noticeTimer = Timer(const Duration(seconds: 4), () {
+        if (identical(notice, n)) {
+          notice = null;
+          notifyListeners();
+        }
+      });
     }
-    return (mine, pairing);
+    notifyListeners();
   }
 
   Future<void> start() async {
@@ -343,6 +429,12 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
       incoming = null;
       changed = true;
     }
+    final ask = pairAsk;
+    if (ask != null &&
+        DateTime.now().isAfter(ask.deadline.add(const Duration(seconds: 2)))) {
+      pairAsk = null;
+      changed = true;
+    }
     if (changed) notifyListeners();
   }
 
@@ -352,19 +444,33 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
       case ShareEventKind.paired:
         justPaired = e.device;
         pairingCode = null;
+        if (pairAsk != null) {
+          pairAsk = null;
+          showNotice(
+            ShareNotice(
+              'Associé à ${e.device?.name ?? ''}',
+              lead: NoticeLead.done,
+            ),
+          );
+        }
         _refreshPaired();
+      case ShareEventKind.pairRequest:
+        pairAsk = PairAsk(e);
       case ShareEventKind.pairingClosed:
         pairingCode = null;
       case ShareEventKind.offer:
         incoming = Incoming(e);
+        if (!e.needsAnswer) _receivingNotice(incoming!);
       case ShareEventKind.promptClosed:
         if (current?.id == e.id && current?.stage == IncomingStage.prompt) {
           incoming = null;
         }
+        if (pairAsk?.id == e.id) pairAsk = null;
       case ShareEventKind.progress:
         if (current?.id == e.id) {
           current!.stage = IncomingStage.receiving;
           current.progress = e.progress;
+          _receivingNotice(current);
         }
       case ShareEventKind.received:
         _refreshSoon();
@@ -377,6 +483,23 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Receiving never blocks (v1.3): a notice with the progress.
+  void _receivingNotice(Incoming i) {
+    final p = i.progress;
+    final count = p != null && p.files > 1
+        ? ' ${(p.filesDone + 1).clamp(1, p.files)}/${p.files}'
+        : '';
+    showNotice(
+      ShareNotice(
+        'Réception de ${i.from}…$count',
+        lead: NoticeLead.spinner,
+        action: 'Annuler',
+        onAction: () => _host?.cancel(id: i.id),
+        sticky: true,
+      ),
+    );
+  }
+
   Future<void> _finished(ShareEvent e) async {
     var current = incoming;
     if (current == null || current.id != e.id) {
@@ -387,8 +510,8 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
     current.report = e.report;
     current.error = e.error;
     current.errorKind = e.errorKind;
-    incoming = current;
-    notifyListeners();
+    if (identical(incoming, current)) incoming = null;
+    _doneNotice(current, e);
     await app.refresh();
     final playlist = e.playlist?.trim();
     final paths = e.report?.paths ?? const [];
@@ -409,8 +532,43 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
     }
+    _doneNotice(current, e);
     _refreshPaired();
     notifyListeners();
+  }
+
+  /// "Reçu de %s : N morceaux · Voir" (or why it stopped).
+  void _doneNotice(Incoming i, ShareEvent e) {
+    final r = i.report;
+    final cancelled = i.errorKind == 'cancelled' || (r?.cancelled ?? false);
+    if (cancelled) {
+      showNotice(ShareNotice('Réception annulée.', lead: NoticeLead.error));
+      return;
+    }
+    if (i.errorKind != null) {
+      showNotice(
+        ShareNotice(
+          shareErrorText(i.errorKind, i.from, message: i.error),
+          lead: NoticeLead.error,
+        ),
+      );
+      return;
+    }
+    final n = (r?.sent ?? 0) + (r?.already ?? 0);
+    final playlistId = i.playlistId;
+    final cover = i.offer.items
+        .map((x) => x.cover)
+        .whereType<List<int>>()
+        .firstOrNull;
+    showNotice(
+      ShareNotice(
+        'Reçu de ${i.from} : ${n == 1 ? '1 morceau' : '$n morceaux'}',
+        lead: cover != null ? NoticeLead.cover : NoticeLead.done,
+        cover: cover,
+        action: openReceived != null ? 'Voir' : null,
+        onAction: () => openReceived?.call(playlistId),
+      ),
+    );
   }
 
   Timer? _refreshTimer;
@@ -431,11 +589,22 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
     if (current == null) return;
     _host?.answer(id: current.id, accept: accept, always: always);
     if (accept) {
+      // The prompt closes: the transfer goes on behind a notice.
       current.stage = IncomingStage.receiving;
+      _receivingNotice(current);
     } else {
       incoming = null;
     }
     if (always) _refreshPaired();
+    notifyListeners();
+  }
+
+  /// The pairing request's [Refuser] / [Associer].
+  void answerPair(bool accept) {
+    final ask = pairAsk;
+    if (ask == null) return;
+    _host?.answer(id: ask.id, accept: accept, always: false);
+    if (!accept) pairAsk = null;
     notifyListeners();
   }
 
@@ -489,6 +658,7 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> forget(ShareDevice d) async {
+    if (d.shortId == defaultId) setDefault(null);
     final host = _host;
     if (host != null) {
       host.forget(id: d.id);
@@ -499,6 +669,104 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // ---- sending ----
+
+  /// "Envoyer une demande" / "J'ai un code": the core compares codes, or
+  /// asks for the code if `to` shows one.
+  ShareJob pair(NearDevice to) =>
+      ShareJob.pair(dir: dir, addrs: to.addrs, name: _name);
+
+  Future<void> refreshPaired() => _refreshPaired();
+
+  final _quick = <(Track, NearDevice)>[];
+  bool _quickRunning = false;
+
+  /// Swipe to the right: sends `track` to the default device, with notices.
+  /// False if there is no default device on the Wi-Fi (show Envoyer vers…).
+  bool quickSend(Track track) {
+    final to = defaultDevice;
+    if (to == null) return false;
+    _quick.add((track, to));
+    if (!_quickRunning) unawaited(_runQuick());
+    return true;
+  }
+
+  Future<void> _runQuick() async {
+    _quickRunning = true;
+    while (_quick.isNotEmpty) {
+      final (track, to) = _quick.removeAt(0);
+      await _sendOne(track, to);
+    }
+    _quickRunning = false;
+  }
+
+  Future<void> _sendOne(Track track, NearDevice to) async {
+    final job = send(to, [track]);
+    DateTime? waitingSince;
+    var shown = '';
+    while (true) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final s = job.status();
+      final name = s.peer ?? to.name;
+      if (s.phase == JobPhase.done) {
+        showNotice(
+          s.sent > 0
+              ? ShareNotice(
+                  '« ${track.title} » envoyé à $name',
+                  lead: NoticeLead.done,
+                )
+              : ShareNotice('Déjà sur $name', lead: NoticeLead.done),
+        );
+        return;
+      }
+      if (s.phase == JobPhase.failed) {
+        showNotice(
+          s.errorKind == 'cancelled'
+              ? ShareNotice('Envoi annulé.', lead: NoticeLead.error)
+              : ShareNotice(
+                  shareErrorText(s.errorKind, name, message: s.errorMessage),
+                  lead: NoticeLead.error,
+                ),
+        );
+        return;
+      }
+      if (s.phase == JobPhase.needsCode) {
+        // Not paired on the other side any more (it shows its code).
+        job.cancel();
+        showNotice(
+          ShareNotice(
+            shareErrorText('not_paired', name),
+            lead: NoticeLead.error,
+          ),
+        );
+        return;
+      }
+      // Waiting for the answer: say so once it lasts (auto-accepted
+      // devices answer at once).
+      if (s.phase == JobPhase.waiting) {
+        waitingSince ??= DateTime.now();
+      } else {
+        waitingSince = null;
+      }
+      final waiting =
+          waitingSince != null &&
+          DateTime.now().difference(waitingSince).inMilliseconds > 800;
+      final text = waiting
+          ? "En attente de l'accord de $name…"
+          : 'Envoi à $name…';
+      if (text != shown) {
+        shown = text;
+        showNotice(
+          ShareNotice(
+            text,
+            lead: NoticeLead.spinner,
+            action: waiting ? 'Annuler' : null,
+            onAction: job.cancel,
+            sticky: true,
+          ),
+        );
+      }
+    }
+  }
 
   ShareJob send(NearDevice to, List<Track> tracks, {String? playlist}) =>
       ShareJob.send(

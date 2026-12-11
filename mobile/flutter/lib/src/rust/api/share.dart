@@ -82,6 +82,23 @@ abstract class ShareJob implements RustOpaqueInterface {
   /// Stops at once (the other side deletes the partial file).
   void cancel();
 
+  /// Phase `Compare`: this owner saw the same code on both screens.
+  void confirmPair();
+
+  /// Asks the device at `addrs` to pair ("Envoyer une demande"): phase
+  /// `Compare` shows the code, then `Confirmed`, `Done` once paired. If
+  /// the other device shows its code instead, phase `NeedsCode` as for a
+  /// send.
+  static ShareJob pair({
+    required String dir,
+    required List<String> addrs,
+    required String name,
+  }) => RustLib.instance.api.crateApiShareShareJobPair(
+    dir: dir,
+    addrs: addrs,
+    name: name,
+  );
+
   /// Asks the device at `addrs` to download `url` and send the track back
   /// into `library`.
   static ShareJob relay({
@@ -132,6 +149,13 @@ enum JobPhase {
   /// Code sent, checking it.
   pairing,
 
+  /// Pairing by request: show `compare_code` next to the other device's
+  /// name, then [`ShareJob::confirm_pair`] (or cancel: "les codes diffèrent").
+  compare,
+
+  /// Code confirmed here, waiting for the other owner to touch "Associer".
+  confirmed,
+
   /// Offer sent (or link asked), waiting for the other owner's answer.
   waiting,
 
@@ -153,6 +177,9 @@ class JobStatus {
   /// The code typed was wrong (`wrong_code`) or a new one is shown
   /// (`code_changed`): ask again.
   final String? codeError;
+
+  /// Phase `Compare`: the 6 digits to compare.
+  final String? compareCode;
 
   /// Relay download percent.
   final int percent;
@@ -179,6 +206,7 @@ class JobStatus {
     required this.phase,
     this.peer,
     this.codeError,
+    this.compareCode,
     required this.percent,
     required this.index,
     required this.title,
@@ -199,6 +227,7 @@ class JobStatus {
       phase.hashCode ^
       peer.hashCode ^
       codeError.hashCode ^
+      compareCode.hashCode ^
       percent.hashCode ^
       index.hashCode ^
       title.hashCode ^
@@ -221,6 +250,7 @@ class JobStatus {
           phase == other.phase &&
           peer == other.peer &&
           codeError == other.codeError &&
+          compareCode == other.compareCode &&
           percent == other.percent &&
           index == other.index &&
           title == other.title &&
@@ -314,6 +344,9 @@ class ShareEvent {
   final String? errorKind;
   final String? url;
 
+  /// Pair request: the 6 digits both screens show.
+  final String? code;
+
   const ShareEvent({
     required this.kind,
     required this.id,
@@ -329,6 +362,7 @@ class ShareEvent {
     this.error,
     this.errorKind,
     this.url,
+    this.code,
   });
 
   @override
@@ -346,7 +380,8 @@ class ShareEvent {
       report.hashCode ^
       error.hashCode ^
       errorKind.hashCode ^
-      url.hashCode;
+      url.hashCode ^
+      code.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -366,7 +401,8 @@ class ShareEvent {
           report == other.report &&
           error == other.error &&
           errorKind == other.errorKind &&
-          url == other.url;
+          url == other.url &&
+          code == other.code;
 }
 
 /// What a [`ShareEvent`] is about.
@@ -399,6 +435,12 @@ enum ShareEventKind {
 
   /// `id`, `error`, `error_kind`.
   relayFinished,
+
+  /// An unpaired device asks to pair: `id`, `device` (name and os only,
+  /// `id`/`short_id` empty), `code` to compare. Answer with
+  /// [`ShareHost::answer`]; [`ShareEventKind::Paired`] follows once both
+  /// owners confirmed, [`ShareEventKind::PromptClosed`] if it timed out.
+  pairRequest,
 }
 
 /// A track of an incoming offer.

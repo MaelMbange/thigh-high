@@ -35,6 +35,7 @@ class Settings extends ChangeNotifier {
       icon = IconBackground.values.byName(o['icon'] as String? ?? 'night');
       networkName = o['name'] as String? ?? 'iPhone';
       receive = o['receive'] as bool? ?? true;
+      shareDefault = o['shareDefault'] as String?;
     } catch (_) {
       // First launch: the defaults.
     }
@@ -57,6 +58,10 @@ class Settings extends ChangeNotifier {
   /// "Recevoir des morceaux": Mes appareils (true) or Désactivé.
   bool receive = true;
 
+  /// The device a swipe to the right sends to (its short id): the last one
+  /// sent to, or the one picked in Appareils.
+  String? shareDefault;
+
   void update(void Function(Settings s) change) {
     change(this);
     _file.writeAsStringSync(
@@ -70,6 +75,7 @@ class Settings extends ChangeNotifier {
         'icon': icon.name,
         'name': networkName,
         'receive': receive,
+        'shareDefault': shareDefault,
       }),
     );
     notifyListeners();

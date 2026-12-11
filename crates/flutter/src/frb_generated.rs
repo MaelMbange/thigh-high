@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1240252358;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -289983947;
 
 // Section: executor
 
@@ -1392,6 +1392,88 @@ fn wire__crate__api__share__ShareJob_cancel_impl(
         },
     )
 }
+fn wire__crate__api__share__ShareJob_confirm_pair_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ShareJob_confirm_pair",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ShareJob>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>({
+                    crate::api::share::ShareJob::confirm_pair(&*api_that_guard);
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__share__ShareJob_pair_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "ShareJob_pair",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_dir = <String>::sse_decode(&mut deserializer);
+            let api_addrs = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::share::ShareJob::pair(
+                    api_dir, api_addrs, api_name,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__share__ShareJob_relay_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2112,11 +2194,13 @@ impl SseDecode for crate::api::share::JobPhase {
             0 => crate::api::share::JobPhase::Connecting,
             1 => crate::api::share::JobPhase::NeedsCode,
             2 => crate::api::share::JobPhase::Pairing,
-            3 => crate::api::share::JobPhase::Waiting,
-            4 => crate::api::share::JobPhase::Downloading,
-            5 => crate::api::share::JobPhase::Transferring,
-            6 => crate::api::share::JobPhase::Done,
-            7 => crate::api::share::JobPhase::Failed,
+            3 => crate::api::share::JobPhase::Compare,
+            4 => crate::api::share::JobPhase::Confirmed,
+            5 => crate::api::share::JobPhase::Waiting,
+            6 => crate::api::share::JobPhase::Downloading,
+            7 => crate::api::share::JobPhase::Transferring,
+            8 => crate::api::share::JobPhase::Done,
+            9 => crate::api::share::JobPhase::Failed,
             _ => unreachable!("Invalid variant for JobPhase: {}", inner),
         };
     }
@@ -2128,6 +2212,7 @@ impl SseDecode for crate::api::share::JobStatus {
         let mut var_phase = <crate::api::share::JobPhase>::sse_decode(deserializer);
         let mut var_peer = <Option<String>>::sse_decode(deserializer);
         let mut var_codeError = <Option<String>>::sse_decode(deserializer);
+        let mut var_compareCode = <Option<String>>::sse_decode(deserializer);
         let mut var_percent = <u8>::sse_decode(deserializer);
         let mut var_index = <u32>::sse_decode(deserializer);
         let mut var_title = <String>::sse_decode(deserializer);
@@ -2145,6 +2230,7 @@ impl SseDecode for crate::api::share::JobStatus {
             phase: var_phase,
             peer: var_peer,
             code_error: var_codeError,
+            compare_code: var_compareCode,
             percent: var_percent,
             index: var_index,
             title: var_title,
@@ -2437,6 +2523,7 @@ impl SseDecode for crate::api::share::ShareEvent {
         let mut var_error = <Option<String>>::sse_decode(deserializer);
         let mut var_errorKind = <Option<String>>::sse_decode(deserializer);
         let mut var_url = <Option<String>>::sse_decode(deserializer);
+        let mut var_code = <Option<String>>::sse_decode(deserializer);
         return crate::api::share::ShareEvent {
             kind: var_kind,
             id: var_id,
@@ -2452,6 +2539,7 @@ impl SseDecode for crate::api::share::ShareEvent {
             error: var_error,
             error_kind: var_errorKind,
             url: var_url,
+            code: var_code,
         };
     }
 }
@@ -2470,6 +2558,7 @@ impl SseDecode for crate::api::share::ShareEventKind {
             6 => crate::api::share::ShareEventKind::Finished,
             7 => crate::api::share::ShareEventKind::Relay,
             8 => crate::api::share::ShareEventKind::RelayFinished,
+            9 => crate::api::share::ShareEventKind::PairRequest,
             _ => unreachable!("Invalid variant for ShareEventKind: {}", inner),
         };
     }
@@ -2640,17 +2729,17 @@ fn pde_ffi_dispatcher_primary_impl(
     match func_id {
         24 => wire__crate__api__share__ShareHost_set_known_impl(port, ptr, rust_vec_len, data_len),
         26 => wire__crate__api__share__ShareHost_start_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__cover__cover_art_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__cover__cover_palette_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__cover__default_palette_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__genre__detect_genre_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__share__forget_device_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__library__is_audio_file_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__share__paired_devices_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__library__read_track_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__genre__save_genre_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__library__scan_library_impl(port, ptr, rust_vec_len, data_len),
-        44 => {
+        35 => wire__crate__api__cover__cover_art_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__cover__cover_palette_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__cover__default_palette_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__genre__detect_genre_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__share__forget_device_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__library__is_audio_file_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__share__paired_devices_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__library__read_track_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__genre__save_genre_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__library__scan_library_impl(port, ptr, rust_vec_len, data_len),
+        46 => {
             wire__crate__api__share__set_device_auto_accept_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -2691,11 +2780,13 @@ fn pde_ffi_dispatcher_sync_impl(
         25 => wire__crate__api__share__ShareHost_short_id_impl(ptr, rust_vec_len, data_len),
         27 => wire__crate__api__share__ShareHost_stop_impl(ptr, rust_vec_len, data_len),
         28 => wire__crate__api__share__ShareJob_cancel_impl(ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__share__ShareJob_relay_impl(ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__share__ShareJob_send_impl(ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__share__ShareJob_status_impl(ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__share__ShareJob_submit_code_impl(ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__text__search_key_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__share__ShareJob_confirm_pair_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__share__ShareJob_pair_impl(ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__share__ShareJob_relay_impl(ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__share__ShareJob_send_impl(ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__share__ShareJob_status_impl(ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__share__ShareJob_submit_code_impl(ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__text__search_key_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2776,11 +2867,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::share::JobPhase {
             Self::Connecting => 0.into_dart(),
             Self::NeedsCode => 1.into_dart(),
             Self::Pairing => 2.into_dart(),
-            Self::Waiting => 3.into_dart(),
-            Self::Downloading => 4.into_dart(),
-            Self::Transferring => 5.into_dart(),
-            Self::Done => 6.into_dart(),
-            Self::Failed => 7.into_dart(),
+            Self::Compare => 3.into_dart(),
+            Self::Confirmed => 4.into_dart(),
+            Self::Waiting => 5.into_dart(),
+            Self::Downloading => 6.into_dart(),
+            Self::Transferring => 7.into_dart(),
+            Self::Done => 8.into_dart(),
+            Self::Failed => 9.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -2800,6 +2893,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::share::JobStatus {
             self.phase.into_into_dart().into_dart(),
             self.peer.into_into_dart().into_dart(),
             self.code_error.into_into_dart().into_dart(),
+            self.compare_code.into_into_dart().into_dart(),
             self.percent.into_into_dart().into_dart(),
             self.index.into_into_dart().into_dart(),
             self.title.into_into_dart().into_dart(),
@@ -2913,6 +3007,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::share::ShareEvent {
             self.error.into_into_dart().into_dart(),
             self.error_kind.into_into_dart().into_dart(),
             self.url.into_into_dart().into_dart(),
+            self.code.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2938,6 +3033,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::share::ShareEventKind {
             Self::Finished => 6.into_dart(),
             Self::Relay => 7.into_dart(),
             Self::RelayFinished => 8.into_dart(),
+            Self::PairRequest => 9.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -3198,11 +3294,13 @@ impl SseEncode for crate::api::share::JobPhase {
                 crate::api::share::JobPhase::Connecting => 0,
                 crate::api::share::JobPhase::NeedsCode => 1,
                 crate::api::share::JobPhase::Pairing => 2,
-                crate::api::share::JobPhase::Waiting => 3,
-                crate::api::share::JobPhase::Downloading => 4,
-                crate::api::share::JobPhase::Transferring => 5,
-                crate::api::share::JobPhase::Done => 6,
-                crate::api::share::JobPhase::Failed => 7,
+                crate::api::share::JobPhase::Compare => 3,
+                crate::api::share::JobPhase::Confirmed => 4,
+                crate::api::share::JobPhase::Waiting => 5,
+                crate::api::share::JobPhase::Downloading => 6,
+                crate::api::share::JobPhase::Transferring => 7,
+                crate::api::share::JobPhase::Done => 8,
+                crate::api::share::JobPhase::Failed => 9,
                 _ => {
                     unimplemented!("");
                 }
@@ -3218,6 +3316,7 @@ impl SseEncode for crate::api::share::JobStatus {
         <crate::api::share::JobPhase>::sse_encode(self.phase, serializer);
         <Option<String>>::sse_encode(self.peer, serializer);
         <Option<String>>::sse_encode(self.code_error, serializer);
+        <Option<String>>::sse_encode(self.compare_code, serializer);
         <u8>::sse_encode(self.percent, serializer);
         <u32>::sse_encode(self.index, serializer);
         <String>::sse_encode(self.title, serializer);
@@ -3462,6 +3561,7 @@ impl SseEncode for crate::api::share::ShareEvent {
         <Option<String>>::sse_encode(self.error, serializer);
         <Option<String>>::sse_encode(self.error_kind, serializer);
         <Option<String>>::sse_encode(self.url, serializer);
+        <Option<String>>::sse_encode(self.code, serializer);
     }
 }
 
@@ -3479,6 +3579,7 @@ impl SseEncode for crate::api::share::ShareEventKind {
                 crate::api::share::ShareEventKind::Finished => 6,
                 crate::api::share::ShareEventKind::Relay => 7,
                 crate::api::share::ShareEventKind::RelayFinished => 8,
+                crate::api::share::ShareEventKind::PairRequest => 9,
                 _ => {
                     unimplemented!("");
                 }

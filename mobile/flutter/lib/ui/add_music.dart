@@ -31,9 +31,8 @@ class _AddMusicScreenState extends State<AddMusicScreen> {
   String? _via;
 
   NearDevice? _relayDevice(ShareState share) {
-    final (mine, pairing) = share.pickable(relayOnly: true);
-    final all = [...mine, ...pairing];
-    return all.where((d) => d.name == _via).firstOrNull ?? mine.firstOrNull;
+    final mine = share.pickable(relayOnly: true);
+    return mine.where((d) => d.name == _via).firstOrNull ?? mine.firstOrNull;
   }
 
   void _download(ShareState share, NearDevice to) {
@@ -457,7 +456,10 @@ class _RelayCard extends StatelessWidget {
     final spinner = const CupertinoActivityIndicator(radius: 6);
     final (Widget status, double? progress) = switch (phase) {
       JobPhase.connecting ||
-      JobPhase.pairing => (line(spinner, 'Connexion à $name…'), null),
+      JobPhase.pairing ||
+      // A relay never asks to compare codes (only "Envoyer une demande").
+      JobPhase.compare ||
+      JobPhase.confirmed => (line(spinner, 'Connexion à $name…'), null),
       JobPhase.needsCode => (
         GestureDetector(
           onTap: () => askRelayCode(context, task),

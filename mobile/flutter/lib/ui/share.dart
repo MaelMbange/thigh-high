@@ -13,6 +13,7 @@ import '../library/track.dart';
 import '../src/rust/api/share.dart';
 import 'common.dart';
 import 'dialogs.dart';
+import 'library_screen.dart';
 import 'page.dart';
 import 'playlists.dart';
 import 'shell.dart';
@@ -216,7 +217,7 @@ class _DeviceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final paired = context.read<ShareState>().isPaired(device);
+    final isDefault = context.read<ShareState>().defaultId == device.shortId;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -243,24 +244,18 @@ class _DeviceRow extends StatelessWidget {
                       const SizedBox(height: 2),
                       Row(
                         children: [
-                          Text(
-                            osName(device.os),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: Shade.info,
+                          Flexible(
+                            child: Text(
+                              osName(device.os),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Shade.info,
+                              ),
                             ),
                           ),
-                          if (!paired) ...const [
-                            Text(
-                              ' · ',
-                              style: TextStyle(fontSize: 13, color: Shade.info),
-                            ),
-                            Icon(Icons.lock, size: 12, color: Shade.info),
-                            Text(
-                              ' Code à taper',
-                              style: TextStyle(fontSize: 13, color: Shade.info),
-                            ),
-                          ],
+                          if (isDefault) const _DefaultBadge(),
                         ],
                       ),
                     ],
@@ -280,6 +275,92 @@ class _DeviceRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// "★ Par défaut": the device a swipe to the right sends to.
+class _DefaultBadge extends StatelessWidget {
+  const _DefaultBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ThighColors.of(context);
+    return Container(
+      margin: const EdgeInsets.only(left: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: p.primary.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.star_rounded, size: 12, color: p.primary),
+          const SizedBox(width: 3),
+          Text(
+            'Par défaut',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: p.primary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The 6 digits as "482 913".
+String _spaced(String code) =>
+    code.length == 6 ? '${code.substring(0, 3)} ${code.substring(3)}' : code;
+
+/// The big code both screens show.
+class _BigCode extends StatelessWidget {
+  const _BigCode(this.code);
+
+  final String code;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(top: 12),
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    decoration: BoxDecoration(
+      color: ThighColors.of(context).primary.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    alignment: Alignment.center,
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        _spaced(code),
+        style: const TextStyle(
+          fontSize: 40,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 4,
+          color: Shade.text,
+        ),
+      ),
+    ),
+  );
+}
+
+/// The 60 s a prompt stays open.
+Widget _countdown(BuildContext context, DateTime deadline) {
+  final left = deadline.difference(DateTime.now()).inSeconds.clamp(0, 60);
+  return Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: Row(
+      children: [
+        Expanded(child: _bar(context, left / 60)),
+        const SizedBox(width: 10),
+        Text(
+          '$left s',
+          style: const TextStyle(fontSize: 12, color: Shade.info),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Six boxes over a hidden numeric field.
@@ -501,20 +582,41 @@ Future<void> showSendTo(
   BuildContext context,
   List<Track> tracks, {
   String? playlist,
+  bool fromSwipe = false,
 }) {
   if (tracks.isEmpty) return Future.value();
   return showCupertinoModalPopup<void>(
     context: context,
-    builder: (_) =>
-        _SendSheet(tracks: tracks, playlist: playlist, parent: context),
+    builder: (_) => _SendSheet(
+      tracks: tracks,
+      playlist: playlist,
+      fromSwipe: fromSwipe,
+      parent: context,
+    ),
   );
 }
 
+/// Swipe to the right on a track row: straight to the default device, or
+/// Envoyer vers… when there is none on the Wi-Fi.
+void quickSend(BuildContext context, Track track) {
+  final share = context.read<ShareState>();
+  if (share.quickSend(track)) return;
+  showSendTo(context, [track], fromSwipe: share.defaultId == null);
+}
+
 class _SendSheet extends StatefulWidget {
-  const _SendSheet({required this.tracks, this.playlist, required this.parent});
+  const _SendSheet({
+    required this.tracks,
+    this.playlist,
+    this.fromSwipe = false,
+    required this.parent,
+  });
 
   final List<Track> tracks;
   final String? playlist;
+
+  /// Opened by a swipe with no default device: say the pick becomes it.
+  final bool fromSwipe;
   final BuildContext parent;
 
   @override
@@ -568,6 +670,8 @@ class _SendSheetState extends State<_SendSheet> {
     setState(() => _status = s);
     if (s.phase == JobPhase.done) {
       _poll?.cancel();
+      // The last device sent to is the default of the swipe.
+      context.read<ShareState>().setDefault(_to!.shortId);
       final to = s.peer ?? _to!.name;
       final parts = [
         _count(s.sent, 'envoyé', 'envoyés'),
@@ -661,11 +765,29 @@ class _SendSheetState extends State<_SendSheet> {
 
   Widget _picker(BuildContext context, {required bool connecting}) {
     final share = context.watch<ShareState>();
-    final (mine, pairing) = share.pickable();
+    final mine = share.pickable();
     final (title, sub) = _titles();
     return _Sheet([
       _Group([
         _header(_thumb(), title, sub),
+        if (widget.fromSwipe) ...[
+          const _Divider(),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline, size: 15, color: Shade.info),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    "L'appareil choisi recevra aussi les prochains glissés vers la droite.",
+                    style: TextStyle(fontSize: 13, color: Shade.info),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (_error != null) ...[
           const _Divider(),
           Padding(
@@ -682,23 +804,16 @@ class _SendSheetState extends State<_SendSheet> {
           for (final d in mine)
             _DeviceRow(d, busy: connecting && _to == d, onTap: () => _start(d)),
         ],
-        if (pairing.isNotEmpty) ...[
-          const _Divider(),
-          _groupLabel(context, 'Associer un nouvel appareil'),
-          for (final d in pairing)
-            _DeviceRow(d, busy: connecting && _to == d, onTap: () => _start(d)),
-        ],
-        if (mine.isEmpty && pairing.isEmpty) ...[
-          const _Divider(),
-          const _Searching(),
-        ],
+        if (mine.isEmpty) ...[const _Divider(), const _Searching()],
         const _Divider(),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(14, 10, 14, 12),
-          child: Text(
-            "Ton appareil n'est pas listé ? Sur lui, ouvre Paramètres › Appareils › Associer un appareil. L'autre appareil accepte chaque envoi.",
-            style: Txt.small,
-          ),
+        _PairRow(
+          onTap: () {
+            _job?.cancel();
+            Navigator.pop(context);
+            Navigator.of(widget.parent).push(
+              iosRoute((_) => const DevicesScreen(previousTitle: 'Retour')),
+            );
+          },
         ),
       ]),
       _Group([
@@ -846,14 +961,55 @@ class _SendSheetState extends State<_SendSheet> {
   }
 }
 
+/// "Associer un appareil…", last row of the pickers: opens Appareils.
+class _PairRow extends StatelessWidget {
+  const _PairRow({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: const Padding(
+      padding: EdgeInsets.fromLTRB(14, 10, 10, 10),
+      child: Row(
+        children: [
+          _Tile(Icons.add, size: 32),
+          SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Associer un appareil…',
+                  style: TextStyle(fontSize: 17, color: Shade.text),
+                ),
+                Text(
+                  'Paramètres › Appareils',
+                  style: TextStyle(fontSize: 13, color: Shade.info),
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right, color: Shade.info, size: 22),
+        ],
+      ),
+    ),
+  );
+}
+
 // ------------------------------------------------- Demande de réception
 
-/// Shows the incoming prompt (and then the transfer and its result) over
-/// whatever page is open, as soon as a paired device sends something.
+/// Shows the consent prompts (an offer, a pairing request) over whatever
+/// page is open, and the notices at the bottom. Receiving itself never
+/// opens anything (v1.3): it goes on behind a notice.
 class IncomingWatcher extends StatefulWidget {
-  const IncomingWatcher({super.key, required this.child});
+  const IncomingWatcher({super.key, required this.child, this.bottom = 170});
 
   final Widget child;
+
+  /// Where the notices sit: above the mini player and the tab bar.
+  final double bottom;
 
   @override
   State<IncomingWatcher> createState() => _IncomingWatcherState();
@@ -861,6 +1017,7 @@ class IncomingWatcher extends StatefulWidget {
 
 class _IncomingWatcherState extends State<IncomingWatcher> {
   BigInt? _shown;
+  BigInt? _shownAsk;
   ShareState? _share;
 
   @override
@@ -870,43 +1027,156 @@ class _IncomingWatcherState extends State<IncomingWatcher> {
     if (share != _share) {
       _share?.removeListener(_onShare);
       _share = share..addListener(_onShare);
+      share.openReceived = _openReceived;
     }
   }
 
   @override
   void dispose() {
     _share?.removeListener(_onShare);
+    _share?.openReceived = null;
     super.dispose();
+  }
+
+  void _openReceived(String? playlistId) {
+    _share?.showNotice(null);
+    final shell = Shell.of(context);
+    playlistId != null
+        ? shell.open(1, PlaylistScreen(id: playlistId))
+        : shell.open(0, const LibraryScreen());
   }
 
   void _onShare() {
     final incoming = _share?.incoming;
-    if (incoming == null || incoming.id == _shown) return;
-    _shown = incoming.id;
-    final id = incoming.id;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      await showCupertinoModalPopup<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _IncomingSheet(id: id, parent: context),
-      );
-      final now = _share?.incoming;
-      if (now != null && now.id == id && now.stage == IncomingStage.done) {
-        _share?.closeIncoming();
-      }
-    });
+    if (incoming != null &&
+        incoming.stage == IncomingStage.prompt &&
+        incoming.id != _shown) {
+      _shown = incoming.id;
+      final id = incoming.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        showCupertinoModalPopup<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => _IncomingSheet(id: id),
+        );
+      });
+    }
+    final ask = _share?.pairAsk;
+    if (ask != null && ask.id != _shownAsk) {
+      _shownAsk = ask.id;
+      final id = ask.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        showCupertinoModalPopup<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => _PairAskSheet(id: id),
+        );
+      });
+    }
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) {
+    final notice = context.select<ShareState, ShareNotice?>((s) => s.notice);
+    return Stack(
+      children: [
+        widget.child,
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: widget.bottom,
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            child: notice == null
+                ? const SizedBox()
+                : _NoticeBox(notice, key: ObjectKey(notice)),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
+/// The toast of the mockups, with a lead and an action.
+class _NoticeBox extends StatelessWidget {
+  const _NoticeBox(this.notice, {super.key});
+
+  final ShareNotice notice;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ThighColors.of(context);
+    final n = notice;
+    final Widget? lead = switch (n.lead) {
+      NoticeLead.none => null,
+      NoticeLead.spinner => const CupertinoActivityIndicator(),
+      NoticeLead.done => Icon(Icons.check_circle, color: p.primary, size: 22),
+      NoticeLead.error => const Icon(
+        Icons.info_outline,
+        color: Shade.info,
+        size: 22,
+      ),
+      NoticeLead.cover => ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: Image.memory(
+          Uint8List.fromList(n.cover!),
+          width: 32,
+          height: 32,
+          fit: BoxFit.cover,
+        ),
+      ),
+    };
+    return Material(
+      color: Shade.surfaceHigh,
+      elevation: 6,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              if (lead != null) ...[lead, const SizedBox(width: 12)],
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Text(
+                    n.text,
+                    style: const TextStyle(fontSize: 14, color: Shade.text),
+                  ),
+                ),
+              ),
+              if (n.action != null)
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  onPressed: n.onAction,
+                  child: Text(
+                    n.action!,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: p.primary,
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(width: 12),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "%s veut t'envoyer N morceaux": closes once answered (the transfer goes
+/// on behind a notice), on timeout, or if the sender gave up.
 class _IncomingSheet extends StatefulWidget {
-  const _IncomingSheet({required this.id, required this.parent});
+  const _IncomingSheet({required this.id});
 
   final BigInt id;
-  final BuildContext parent;
 
   @override
   State<_IncomingSheet> createState() => _IncomingSheetState();
@@ -944,15 +1214,13 @@ class _IncomingSheetState extends State<_IncomingSheet> {
   Widget build(BuildContext context) {
     final share = context.watch<ShareState>();
     final incoming = share.incoming;
-    if (incoming == null || incoming.id != widget.id) {
+    if (incoming == null ||
+        incoming.id != widget.id ||
+        incoming.stage != IncomingStage.prompt) {
       _close();
       return const SizedBox();
     }
-    return switch (incoming.stage) {
-      IncomingStage.prompt => _prompt(context, share, incoming),
-      IncomingStage.receiving => _receiving(context, share, incoming),
-      IncomingStage.done => _done(context, share, incoming),
-    };
+    return _prompt(context, share, incoming);
   }
 
   Widget _covers(List<ShareItem> items, double size, double step) {
@@ -1143,207 +1411,115 @@ class _IncomingSheetState extends State<_IncomingSheet> {
       ]),
     ]);
   }
+}
 
-  Widget _receiving(BuildContext context, ShareState share, Incoming incoming) {
+/// "%s veut s'associer à cet appareil": the code to compare, [Refuser]
+/// [Associer], 60 s.
+class _PairAskSheet extends StatefulWidget {
+  const _PairAskSheet({required this.id});
+
+  final BigInt id;
+
+  @override
+  State<_PairAskSheet> createState() => _PairAskSheetState();
+}
+
+class _PairAskSheetState extends State<_PairAskSheet> {
+  bool _closing = false;
+  bool _accepted = false;
+  late final Timer _clock = Timer.periodic(
+    const Duration(seconds: 1),
+    (_) => setState(() {}),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _clock;
+  }
+
+  @override
+  void dispose() {
+    _clock.cancel();
+    super.dispose();
+  }
+
+  void _close() {
+    if (_closing) return;
+    _closing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.pop(context);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final share = context.watch<ShareState>();
+    final ask = share.pairAsk;
+    if (ask == null || ask.id != widget.id) {
+      _close();
+      return const SizedBox();
+    }
     final p = ThighColors.of(context);
-    final progress = incoming.progress;
-    final items = incoming.offer.items;
-    final index = progress?.index ?? 0;
-    final item = index < items.length ? items[index] : null;
-    final done = progress?.bytesDone.toDouble() ?? 0;
-    final total = progress?.bytes.toDouble() ?? incoming.offer.bytes.toDouble();
+    final from = ask.from;
     return _Sheet([
       _Group([
+        _header(
+          _Tile(osIcon(ask.os), size: 48),
+          from,
+          '${osName(ask.os)} · pas encore associé',
+        ),
+        const _Divider(),
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  _Tile(
-                    osIcon(incoming.offer.device?.os ?? 'pc'),
-                    filled: true,
-                    size: 44,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Réception de ${incoming.from}',
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                            color: Shade.text,
-                          ),
-                        ),
-                        if (incoming.offer.playlist != null)
-                          Text(
-                            'Playlist « ${incoming.offer.playlist} »',
-                            style: Txt.small,
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item?.title ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            color: Shade.text,
-                          ),
-                        ),
-                        Text(
-                          item?.artist ?? '',
-                          maxLines: 1,
-                          style: TextStyle(fontSize: 13, color: p.secondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (progress != null)
-                    Text(
-                      '${(progress.filesDone + 1).clamp(1, progress.files)} / ${progress.files}',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: p.primary,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              _bar(context, total == 0 ? 0 : done / total),
-              const SizedBox(height: 8),
               Text(
-                '${formatSize(done).replaceAll(' Mo', '')} / ${formatSize(total)}',
-                style: Txt.small,
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                "Garde l'app ouverte jusqu'à la fin de l'envoi.",
-                style: Txt.small,
-              ),
-            ],
-          ),
-        ),
-      ]),
-      _Group([_button('Annuler', share.cancelIncoming, danger: true)]),
-    ]);
-  }
-
-  Widget _done(BuildContext context, ShareState share, Incoming incoming) {
-    final p = ThighColors.of(context);
-    final r = incoming.report;
-    final cancelled =
-        incoming.errorKind == 'cancelled' || (r?.cancelled ?? false);
-    final failed = incoming.errorKind != null && !cancelled;
-    final sent = r?.sent ?? 0;
-    final already = r?.already ?? 0;
-    final summary = [
-      _count(sent, 'reçu', 'reçus'),
-      if (already > 0) _count(already, 'déjà présent', 'déjà présents'),
-      if ((r?.failed ?? 0) > 0) _count(r!.failed, 'échec', 'échecs'),
-    ].join(', ');
-    final playlist = incoming.offer.playlist;
-    final playlistId = incoming.playlistId;
-    return _Sheet([
-      _Group([
-        Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            children: [
-              _Tile(
-                cancelled || failed ? Icons.info_outline : Icons.check_circle,
-                filled: !(cancelled || failed),
-                size: 60,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Reçu de ${incoming.from}',
-                textAlign: TextAlign.center,
+                "$from veut s'associer à cet iPhone",
                 style: const TextStyle(
                   fontSize: 20,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                   color: Shade.text,
                 ),
               ),
-              const SizedBox(height: 4),
+              _BigCode(ask.code),
+              const SizedBox(height: 8),
               Text(
-                summary,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: p.primary,
-                ),
+                _accepted
+                    ? 'En attente de $from…'
+                    : "Vérifie que le même code s'affiche sur $from. Ensuite, il pourra t'envoyer des morceaux (tu acceptes chaque envoi).",
+                style: const TextStyle(fontSize: 14, color: Shade.info),
               ),
-              if (cancelled || failed) ...[
-                const SizedBox(height: 8),
-                Text(
-                  cancelled
-                      ? "L'envoi a été annulé."
-                      : shareErrorText(
-                          incoming.errorKind,
-                          incoming.from,
-                          message: incoming.error,
-                        ),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 14, color: Shade.info),
-                ),
-              ],
-              if (!(cancelled || failed)) ...[
-                const SizedBox(height: 14),
-                _covers(incoming.offer.items, 44, 34),
-                const SizedBox(height: 12),
-                Text(
-                  playlist != null
-                      ? 'Ajoutés à ta bibliothèque et à la playlist « $playlist ».'
-                      : 'Ajoutés à ta bibliothèque.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 14, color: Shade.info),
-                ),
-              ],
-              if (playlistId != null) ...[
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: PillButton(
-                        icon: Icons.queue_music,
-                        label: 'Voir la playlist',
-                        filled: true,
-                        onPressed: () {
-                          Navigator.pop(context);
-                          share.closeIncoming();
-                          Shell.of(widget.parent)
-                              .open(1, PlaylistScreen(id: playlistId));
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+              _countdown(context, ask.deadline),
             ],
           ),
         ),
-      ]),
-      _Group([
-        _button('Fermer', () {
-          Navigator.pop(context);
-          share.closeIncoming();
-        }),
+        const _Divider(),
+        SizedBox(
+          height: 56,
+          child: Row(
+            children: [
+              Expanded(
+                child: _button(
+                  'Refuser',
+                  () => share.answerPair(false),
+                  danger: true,
+                  bold: false,
+                ),
+              ),
+              Container(width: 0.5, color: p.primary.withValues(alpha: 0.18)),
+              Expanded(
+                child: _accepted
+                    ? const Center(child: CupertinoActivityIndicator())
+                    : _button('Associer', () {
+                        setState(() => _accepted = true);
+                        share.answerPair(true);
+                      }, color: p.primary),
+              ),
+            ],
+          ),
+        ),
       ]),
     ]);
   }
@@ -1351,7 +1527,8 @@ class _IncomingSheetState extends State<_IncomingSheet> {
 
 // ------------------------------------------------------------- Appareils
 
-/// Paramètres › Appareils: receive or not, pair a device, paired devices.
+/// Paramètres › Appareils, the one place for pairing (v1.3): receive or
+/// not, "Afficher mon code", Mes appareils, À proximité.
 class DevicesScreen extends StatelessWidget {
   const DevicesScreen({super.key, this.previousTitle = 'Paramètres'});
 
@@ -1364,15 +1541,23 @@ class DevicesScreen extends StatelessWidget {
     final p = ThighColors.of(context);
     final s = app.settings;
     final paired = share.paired;
-    Widget section(String text) => Padding(
+    final nearby = share.nearUnpaired;
+    Widget section(String text, {Widget? trailing}) => Padding(
       padding: const EdgeInsets.fromLTRB(32, 24, 16, 8),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: p.primary,
-        ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: p.primary,
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
       ),
     );
     Widget card(List<Widget> children) => Container(
@@ -1387,7 +1572,110 @@ class DevicesScreen extends StatelessWidget {
         children: children,
       ),
     );
-    Widget device(ShareDevice d, bool last) => Column(
+    const sep = Padding(
+      padding: EdgeInsets.symmetric(vertical: 12),
+      child: Divider(height: 1, color: Shade.outlineVariant),
+    );
+    Widget device(ShareDevice d, bool last) {
+      final isDefault = share.defaultId == d.shortId;
+      return Column(
+        children: [
+          Row(
+            children: [
+              _Tile(osIcon(d.os)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      d.name,
+                      style: const TextStyle(fontSize: 16, color: Shade.text),
+                    ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            osName(d.os),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Txt.small,
+                          ),
+                        ),
+                        if (isDefault) const _DefaultBadge(),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                onPressed: () async {
+                  if (await confirm(
+                    context,
+                    title: 'Oublier « ${d.name} » ?',
+                    message: "Il faudra l'associer à nouveau pour échanger des morceaux.",
+                    action: 'Oublier',
+                  )) {
+                    await share.forget(d);
+                  }
+                },
+                child: const Text(
+                  'Oublier',
+                  style: TextStyle(fontSize: 15, color: Shade.deleteRed),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const SizedBox(width: 52),
+              const Expanded(
+                child: Text(
+                  'Accepter automatiquement',
+                  style: TextStyle(fontSize: 15, color: Shade.text),
+                ),
+              ),
+              CupertinoSwitch(
+                value: d.autoAccept,
+                activeTrackColor: p.primary,
+                onChanged: (v) => share.setAutoAccept(d, v),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => share.setDefault(isDefault ? null : d.shortId),
+            child: SizedBox(
+              height: 36,
+              child: Row(
+                children: [
+                  const SizedBox(width: 52),
+                  const Expanded(
+                    child: Text(
+                      'Appareil par défaut',
+                      style: TextStyle(fontSize: 15, color: Shade.text),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 14),
+                    child: Icon(
+                      isDefault ? Icons.check_rounded : null,
+                      color: p.primary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (!last) sep,
+        ],
+      );
+    }
+
+    Widget near(NearDevice d, bool last) => Column(
       children: [
         Row(
           children: [
@@ -1399,55 +1687,40 @@ class DevicesScreen extends StatelessWidget {
                 children: [
                   Text(
                     d.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 16, color: Shade.text),
                   ),
-                  Text(osName(d.os), style: Txt.small),
+                  Text(
+                    d.pairing
+                        ? '${osName(d.os)} · affiche un code'
+                        : osName(d.os),
+                    style: Txt.small,
+                  ),
                 ],
               ),
             ),
             CupertinoButton(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              onPressed: () async {
-                if (await confirm(
-                  context,
-                  title: 'Oublier « ${d.name} » ?',
-                  message: "Il faudra l'associer à nouveau, avec un code, pour échanger des morceaux.",
-                  action: 'Oublier',
-                )) {
-                  await share.forget(d);
-                }
-              },
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              minimumSize: Size.zero,
+              color: p.primary.withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(20),
+              onPressed: () => pairWith(context, d),
               child: const Text(
-                'Oublier',
-                style: TextStyle(fontSize: 15, color: Shade.deleteRed),
+                'Associer',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            const SizedBox(width: 52),
-            const Expanded(
-              child: Text(
-                'Accepter automatiquement',
-                style: TextStyle(fontSize: 15, color: Shade.text),
-              ),
-            ),
-            CupertinoSwitch(
-              value: d.autoAccept,
-              activeTrackColor: p.primary,
-              onChanged: (v) => share.setAutoAccept(d, v),
-            ),
-          ],
-        ),
-        if (!last)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Divider(height: 1, color: Shade.outlineVariant),
-          ),
+        if (!last) sep,
       ],
     );
+
     return CupertinoPageScaffold(
       backgroundColor: Shade.background,
       child: IosPage(
@@ -1511,9 +1784,8 @@ class DevicesScreen extends StatelessWidget {
                   children: [
                     Expanded(
                       child: PillButton(
-                        icon: Icons.add,
-                        label: 'Associer un appareil',
-                        filled: true,
+                        icon: Icons.lock,
+                        label: 'Afficher mon code',
                         // Pairing needs the receiver (nobody sees this
                         // iPhone while "Recevoir" is off).
                         onPressed: s.receive
@@ -1524,7 +1796,7 @@ class DevicesScreen extends StatelessWidget {
                   ],
                 ),
               ]),
-              section('APPAREILS ASSOCIÉS · ${paired.length}'),
+              section('MES APPAREILS · ${paired.length}'),
               card([
                 if (paired.isEmpty)
                   const Text(
@@ -1534,11 +1806,260 @@ class DevicesScreen extends StatelessWidget {
                 for (var i = 0; i < paired.length; i++)
                   device(paired[i], i == paired.length - 1),
               ]),
+              section(
+                'À PROXIMITÉ',
+                trailing: const CupertinoActivityIndicator(radius: 7),
+              ),
+              card([
+                if (nearby.isEmpty)
+                  const Text(
+                    'Recherche des appareils sur le Wi-Fi…',
+                    style: TextStyle(fontSize: 15, color: Shade.info),
+                  ),
+                for (var i = 0; i < nearby.length; i++)
+                  near(nearby[i], i == nearby.length - 1),
+              ]),
             ],
           ),
         ],
       ),
     );
+  }
+}
+
+/// "Associer" on a nearby device: "Envoyer une demande" or "J'ai un code".
+/// Both connect the same way; the core compares codes, or asks for the
+/// code when the other device shows one.
+Future<void> pairWith(BuildContext context, NearDevice d) async {
+  final go = await showCupertinoModalPopup<bool>(
+    context: context,
+    builder: (context) => CupertinoActionSheet(
+      title: Text('Associer ${d.name}'),
+      message: Text(
+        "Envoie une demande : le même code s'affiche sur les deux appareils, vérifie et confirme. Ou, si ${d.name} affiche déjà son code (Afficher mon code), tape-le.",
+      ),
+      actions: [
+        CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Envoyer une demande'),
+        ),
+        CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text("J'ai un code"),
+        ),
+      ],
+      cancelButton: CupertinoActionSheetAction(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Annuler'),
+      ),
+    ),
+  );
+  if (go != true || !context.mounted) return;
+  final share = context.read<ShareState>();
+  final job = share.pair(d);
+  await showCupertinoModalPopup<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _PairJobSheet(device: d, job: job, parent: context),
+  );
+}
+
+/// The requesting side: compare the code, wait for the other owner, or
+/// type the code it shows.
+class _PairJobSheet extends StatefulWidget {
+  const _PairJobSheet({
+    required this.device,
+    required this.job,
+    required this.parent,
+  });
+
+  final NearDevice device;
+  final ShareJob job;
+  final BuildContext parent;
+
+  @override
+  State<_PairJobSheet> createState() => _PairJobSheetState();
+}
+
+class _PairJobSheetState extends State<_PairJobSheet> {
+  late JobStatus _s = widget.job.status();
+  late final Timer _poll = Timer.periodic(
+    const Duration(milliseconds: 200),
+    (_) => _tick(),
+  );
+  DateTime? _deadline;
+  bool _closed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _poll;
+  }
+
+  @override
+  void dispose() {
+    _poll.cancel();
+    if (!_over) widget.job.cancel();
+    super.dispose();
+  }
+
+  bool get _over => _s.phase == JobPhase.done || _s.phase == JobPhase.failed;
+
+  void _tick() {
+    if (!mounted) return;
+    final s = widget.job.status();
+    if (s.phase == JobPhase.compare) {
+      _deadline ??= DateTime.now().add(const Duration(seconds: 60));
+    }
+    setState(() => _s = s);
+    if (s.phase == JobPhase.done && !_closed) {
+      _closed = true;
+      final share = context.read<ShareState>();
+      share.refreshPaired();
+      share.showNotice(
+        ShareNotice('Associé à ${widget.device.name}', lead: NoticeLead.done),
+      );
+      Navigator.pop(context);
+    } else if (s.phase == JobPhase.failed && s.errorKind == 'cancelled') {
+      if (!_closed) {
+        _closed = true;
+        Navigator.pop(context);
+      }
+    }
+  }
+
+  void _cancel() {
+    widget.job.cancel();
+    if (!_closed) {
+      _closed = true;
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ThighColors.of(context);
+    final s = _s;
+    final name = widget.device.name;
+    if (s.phase == JobPhase.needsCode || s.phase == JobPhase.pairing) {
+      final error = switch (s.codeError) {
+        'wrong_code' => 'Code incorrect.',
+        'code_changed' => shareErrorText('code_changed', name),
+        _ => null,
+      };
+      return _Sheet([
+        _codeGroup(
+          context,
+          name,
+          error,
+          (code) => widget.job.submitCode(code: code),
+          busy: s.phase == JobPhase.pairing,
+        ),
+        _Group([_button('Annuler', _cancel)]),
+      ]);
+    }
+    final code = s.compareCode ?? '';
+    final deadline = _deadline;
+    final Widget body;
+    if (s.phase == JobPhase.compare) {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Vérifie que $name affiche ce code',
+            style: const TextStyle(fontSize: 16, color: Shade.text),
+          ),
+          _BigCode(code),
+          const SizedBox(height: 8),
+          const Text(
+            "S'il est différent, annule : ce n'est pas le bon appareil.",
+            style: TextStyle(fontSize: 13, color: Shade.info),
+          ),
+          if (deadline != null) _countdown(context, deadline),
+        ],
+      );
+    } else if (s.phase == JobPhase.failed) {
+      body = Text(switch (s.errorKind) {
+        'declined' => "$name a refusé l'association.",
+        'not_paired' =>
+          "$name ne prend pas de demande pour l'instant : sur lui, touche Afficher mon code.",
+        final kind => shareErrorText(kind, name, message: s.errorMessage),
+      }, style: const TextStyle(fontSize: 15, color: Shade.deleteRed));
+    } else if (s.phase == JobPhase.confirmed) {
+      body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const CupertinoActivityIndicator(),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'En attente de $name…',
+                  style: const TextStyle(fontSize: 16, color: Shade.text),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Code ${_spaced(code)} confirmé ici. $name doit maintenant toucher Associer.',
+            style: const TextStyle(fontSize: 13, color: Shade.info),
+          ),
+          if (deadline != null) _countdown(context, deadline),
+        ],
+      );
+    } else {
+      // Connecting (the other side computes the code).
+      body = Row(
+        children: [
+          const CupertinoActivityIndicator(),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Connexion à $name…',
+              style: const TextStyle(fontSize: 16, color: Shade.text),
+            ),
+          ),
+        ],
+      );
+    }
+    final failed = s.phase == JobPhase.failed;
+    return _Sheet([
+      _Group([
+        _header(
+          _Tile(osIcon(widget.device.os), size: 48),
+          name,
+          "Demande d'association",
+        ),
+        const _Divider(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+          child: body,
+        ),
+        if (s.phase == JobPhase.compare) ...[
+          const _Divider(),
+          SizedBox(
+            height: 56,
+            child: Row(
+              children: [
+                Expanded(child: _button('Annuler', _cancel, bold: false)),
+                Container(width: 0.5, color: p.primary.withValues(alpha: 0.18)),
+                Expanded(
+                  child: _button(
+                    'Confirmer',
+                    widget.job.confirmPair,
+                    color: p.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ]),
+      if (s.phase != JobPhase.compare)
+        _Group([_button(failed ? 'Fermer' : 'Annuler', _cancel)]),
+    ]);
   }
 }
 
@@ -1607,7 +2128,7 @@ class _PairingSheetState extends State<_PairingSheet> {
               ),
               const SizedBox(height: 6),
               Text(
-                "Sur l'autre appareil, choisis « $name » dans Envoyer vers…, puis tape ce code :",
+                "Sur l'autre appareil, ouvre Appareils, touche Associer à côté de « $name », puis J'ai un code, et tape ce code :",
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 14, color: Shade.info),
               ),
@@ -1701,7 +2222,7 @@ Future<NearDevice?> pickRelayDevice(
   context: context,
   builder: (context) {
     final share = context.watch<ShareState>();
-    final (mine, pairing) = share.pickable(relayOnly: true);
+    final mine = share.pickable(relayOnly: true);
     return _Sheet([
       _Group([
         _header(
@@ -1709,9 +2230,9 @@ Future<NearDevice?> pickRelayDevice(
           'Télécharger via',
           "Un appareil sur le même Wi-Fi télécharge le lien et te l'envoie.",
         ),
-        for (final d in [...mine, ...pairing])
+        for (final d in mine)
           _DeviceRow(d, onTap: () => Navigator.pop(context, d)),
-        if (mine.isEmpty && pairing.isEmpty) ...[
+        if (mine.isEmpty) ...[
           const _Divider(),
           const Padding(
             padding: EdgeInsets.fromLTRB(14, 10, 14, 12),
@@ -1847,6 +2368,100 @@ class SelectionBar extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+// ------------------------------------------------------------ envoi rapide
+
+/// A track row that slides right to send it to the default device (v1.3:
+/// it springs back, a notice follows) and, with `onRemove`, left over a red
+/// "Retirer" button (playlists).
+class Swipeable extends StatelessWidget {
+  const Swipeable({
+    required super.key,
+    required this.onSend,
+    this.onRemove,
+    required this.child,
+  });
+
+  final VoidCallback onSend;
+  final VoidCallback? onRemove;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ThighColors.of(context);
+    final on = contentOn(p.primary);
+    final name = context.select<ShareState, String?>((s) => s.defaultName);
+    final send = Container(
+      color: p.primary,
+      alignment: Alignment.centerLeft,
+      child: SizedBox(
+        width: 96,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.send_rounded, color: on),
+            const SizedBox(height: 3),
+            Text(
+              name ?? 'Envoyer',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: on,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    const remove = ColoredBox(
+      color: Shade.deleteRed,
+      child: Align(
+        alignment: Alignment.centerRight,
+        child: SizedBox(
+          width: 96,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.remove_circle_outline, color: Colors.white),
+              SizedBox(height: 3),
+              Text(
+                'Retirer',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Dismissible(
+      key: key!,
+      direction: onRemove != null
+          ? DismissDirection.horizontal
+          : DismissDirection.startToEnd,
+      dismissThresholds: const {
+        DismissDirection.startToEnd: 0.3,
+        DismissDirection.endToStart: 0.3,
+      },
+      confirmDismiss: (direction) async {
+        if (direction == DismissDirection.startToEnd) {
+          onSend();
+          return false;
+        }
+        return true;
+      },
+      onDismissed: (_) => onRemove?.call(),
+      background: send,
+      secondaryBackground: onRemove != null ? remove : null,
+      child: ColoredBox(color: Shade.background, child: child),
     );
   }
 }

@@ -343,7 +343,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                             Icon(Icons.swipe_left, size: 16, color: Shade.info),
                             SizedBox(width: 6),
                             Text(
-                              'Glisse un morceau vers la gauche pour le retirer',
+                              'Glisse un morceau vers la gauche pour le retirer, vers la droite pour l\'envoyer',
                               style: Txt.small,
                             ),
                           ],
@@ -368,8 +368,9 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                   );
                   // No swipe to remove while selecting.
                   if (selection != null) return row;
-                  return _Removable(
+                  return Swipeable(
                     key: ValueKey(track.id),
+                    onSend: () => quickSend(context, track),
                     onRemove: () => app.playlists.remove(playlist.id, track.id),
                     child: row,
                   );
@@ -391,45 +392,6 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
       ),
     );
   }
-}
-
-/// iOS swipe-to-delete: the row slides left over a red "Retirer" button.
-class _Removable extends StatelessWidget {
-  const _Removable({super.key, required this.onRemove, required this.child});
-
-  final VoidCallback onRemove;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Dismissible(
-    key: key!,
-    direction: DismissDirection.endToStart,
-    dismissThresholds: const {DismissDirection.endToStart: 0.3},
-    onDismissed: (_) => onRemove(),
-    background: Container(
-      color: Shade.deleteRed,
-      alignment: Alignment.centerRight,
-      child: const SizedBox(
-        width: 96,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.remove_circle_outline, color: Colors.white),
-            SizedBox(height: 3),
-            Text(
-              'Retirer',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-    child: ColoredBox(color: Shade.background, child: child),
-  );
 }
 
 class _BigPill extends StatelessWidget {

@@ -127,25 +127,67 @@ void main() {
       expect(incoming.offer.items.where((i) => i.have).length, 1);
       expect(share.paired.single.name, 'Wetwork');
       share.answer(true);
-      await waitFor(
-        () => share.incoming?.stage == IncomingStage.done,
-        what: 'done ${share.incoming?.stage} ${job.status()}',
-      );
       final status = await waitFor(
         () => job.status().phase == JobPhase.done ? job.status() : null,
         what: 'job',
       );
       expect(status.sent, 1);
       expect(status.already, 1);
-      final done = share.incoming!;
-      expect(done.report!.sent, 1);
-      await waitFor(() => done.playlistId, what: 'playlist');
-      final playlist = app.playlists.value.firstWhere(
-        (p) => p.name == 'Gang Gang',
+      // Never blocking: no result sheet, a notice.
+      await waitFor(
+        () => share.notice?.text.startsWith('Reçu de') ?? false,
+        what: 'notice ${share.notice?.text}',
+      );
+      expect(share.notice!.text, 'Reçu de Wetwork : 2 morceaux');
+      expect(share.incoming, isNull);
+      final playlist = await waitFor(
+        () =>
+            app.playlists.value.where((p) => p.name == 'Gang Gang').firstOrNull,
+        what: 'playlist',
       );
       expect(playlist.trackIds.toSet(), {'soul.mp3', 'tidal.mp3'});
       expect(app.library.map((t) => t.title).toSet(), {'Soul', 'Tidal'});
-      share.closeIncoming();
+
+      // A pairing request, refused then accepted.
+      final refusedAsk = ShareJob.pair(
+        dir: dir('galaxy').path,
+        addrs: ['127.0.0.1:$port'],
+        name: 'Galaxy',
+      );
+      await waitFor(() => share.pairAsk, what: 'pairAsk');
+      expect(share.pairAsk!.code, refusedAsk.status().compareCode);
+      // The requester only learns the answer after its own Confirmer.
+      await waitFor(
+        () => refusedAsk.status().phase == JobPhase.compare,
+        what: 'compare1',
+      );
+      refusedAsk.confirmPair();
+      share.answerPair(false);
+      final no = await waitFor(
+        () => refusedAsk.status().phase == JobPhase.failed
+            ? refusedAsk.status()
+            : null,
+        what: 'refused',
+      );
+      expect(no.errorKind, 'declined');
+      final pairJob = ShareJob.pair(
+        dir: dir('galaxy').path,
+        addrs: ['127.0.0.1:$port'],
+        name: 'Galaxy',
+      );
+      await waitFor(() => share.pairAsk, what: 'pairAsk2');
+      await waitFor(
+        () => pairJob.status().phase == JobPhase.compare,
+        what: 'compare',
+      );
+      pairJob.confirmPair();
+      share.answerPair(true);
+      await waitFor(
+        () => pairJob.status().phase == JobPhase.done,
+        what: 'paired ${pairJob.status()}',
+      );
+      await waitFor(() => share.paired.length == 2, what: 'paired list');
+      expect(share.notice?.text, 'Associé à Galaxy');
 
       // Declined, with the sender's error kind.
       final again = ShareJob.send(
