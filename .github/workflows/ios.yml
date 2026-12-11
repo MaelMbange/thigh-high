@@ -1,0 +1,50 @@
+# Builds the Flutter app (mobile/flutter) for iPhone on a macOS runner, since
+# nobody here has a Mac. The .ipa is unsigned: sign and install it from
+# Windows with Sideloadly (free Apple ID, expires after 7 days), or upload it
+# to TestFlight once there is a paid Apple Developer account.
+name: iOS
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "mobile/flutter/**"
+      - "crates/flutter/**"
+      - "crates/core/**"
+      - "crates/cast/**"
+      - "Cargo.lock"
+      - ".github/workflows/ios.yml"
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile/flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          cache-directories: mobile/flutter/build/ios
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - name: Package the .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr thigh-high-ios.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thigh-high-ios
+          path: mobile/flutter/thigh-high-ios.ipa
+          retention-days: 14
