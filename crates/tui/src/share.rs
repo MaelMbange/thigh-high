@@ -16,8 +16,8 @@ use std::time::Instant;
 use ratatui::widgets::ListState;
 use thigh_high_cast::share::discovery::{Announcement, Browser, Found};
 use thigh_high_cast::share::{
-    self, Closer, Connected, Device, Error, Host, HostConfig, Intent, KnownTrack, Link, Os,
-    Pending, Report,
+    self, Closer, Comparison, Connected, Device, Error, Host, HostConfig, Intent, KnownTrack, Link,
+    Os, Pending, Report,
 };
 pub use thigh_high_cast::share::{Offer, Progress, RelayAsk};
 
@@ -102,13 +102,20 @@ pub struct Share {
     relay: bool,
     /// This device's `id`, to leave it out of what the network shows.
     own_id: Option<String>,
+    /// Fingerprint of the device `e` sends to: the last one sent to, or
+    /// the one chosen with `d` on Devices (kept between runs).
+    pub default: Option<String>,
 }
 
 impl Share {
     pub fn new() -> Self {
-        let receive = fs::read_to_string(cast::data_dir().join(SETTINGS))
-            .map(|text| !text.lines().any(|l| l.trim() == "receive=off"))
-            .unwrap_or(true);
+        let settings = fs::read_to_string(cast::data_dir().join(SETTINGS)).unwrap_or_default();
+        let receive = !settings.lines().any(|l| l.trim() == "receive=off");
+        let default = settings
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("default="))
+            .filter(|id| !id.is_empty())
+            .map(str::to_string);
         Self {
             host: None,
             announcement: None,
@@ -120,6 +127,7 @@ impl Share {
             relay_names: HashMap::new(),
             relay: false,
             own_id: None,
+            default,
         }
     }
 
@@ -189,10 +197,40 @@ impl Share {
             }
         }
         self.announce();
+        self.save_settings();
+    }
+
+    fn save_settings(&self) {
         let dir = cast::data_dir();
         let _ = fs::create_dir_all(&dir);
-        let text = if on { "receive=on\n" } else { "receive=off\n" };
+        let mut text = format!("receive={}\n", if self.receive { "on" } else { "off" });
+        if let Some(id) = &self.default {
+            text += &format!("default={id}\n");
+        }
         let _ = fs::write(dir.join(SETTINGS), text);
+    }
+
+    /// The device `e` sends to from now on.
+    pub fn set_default(&mut self, id: &str) {
+        if self.default.as_deref() != Some(id) {
+            self.default = Some(id.to_string());
+            self.save_settings();
+        }
+    }
+
+    /// The default device, if it is paired and visible now.
+    pub fn default_target(&self) -> Option<Target> {
+        self.targets().into_iter().find(|t| t.default)
+    }
+
+    /// Visible devices not paired yet (Devices, "Nearby").
+    pub fn nearby(&self) -> Vec<Found> {
+        let devices = self.devices();
+        self.found
+            .iter()
+            .filter(|f| !devices.iter().any(|d| d.short_id() == f.id))
+            .cloned()
+            .collect()
     }
 
     /// Opens pairing mode and announces it; returns the code.
@@ -246,7 +284,10 @@ impl Share {
     /// Starts looking for devices (kept running once started).
     pub fn browse(&mut self) {
         if self.browser.is_none() {
-            self.browser = Browser::new().ok();
+            match Browser::new() {
+                Ok(browser) => self.browser = Some(browser),
+                Err(err) => self.error = Some(format!("can't look on the network: {err}")),
+            }
         }
     }
 
@@ -268,27 +309,20 @@ impl Share {
             .collect();
     }
 
-    /// The devices to send to: paired ones that are visible, then those in
-    /// pairing mode (docs/share.md, Discovery).
+    /// The devices to send to: paired ones that are visible (v1.3: pairing
+    /// only happens on Devices).
     pub fn targets(&self) -> Vec<Target> {
         let devices = self.devices();
-        let mut paired = Vec::new();
-        let mut new = Vec::new();
-        for found in &self.found {
-            match devices.iter().find(|d| d.short_id() == found.id) {
-                Some(_) => paired.push(Target {
+        self.found
+            .iter()
+            .filter_map(|found| {
+                let device = devices.iter().find(|d| d.short_id() == found.id)?;
+                Some(Target {
                     found: found.clone(),
-                    paired: true,
-                }),
-                None if found.pairing => new.push(Target {
-                    found: found.clone(),
-                    paired: false,
-                }),
-                None => {}
-            }
-        }
-        paired.extend(new);
-        paired
+                    default: self.default.as_deref() == Some(device.id.as_str()),
+                })
+            })
+            .collect()
     }
 
     /// The library index, to skip tracks sent again under another name.
@@ -321,7 +355,7 @@ impl Share {
 #[derive(Clone)]
 pub struct Target {
     pub found: Found,
-    pub paired: bool,
+    pub default: bool,
 }
 
 /// The tracks being sent.
@@ -366,6 +400,36 @@ pub enum View {
     Devices(DevicesView),
     /// Pairing mode: the code is read from the host each frame.
     Pairing,
+    /// "Pair <name>": send a request (r) or type its code (c).
+    PairWays {
+        found: Found,
+    },
+    PairConnecting {
+        name: String,
+        found: Found,
+        attempt: u64,
+        /// Shown again on the code prompt (a wrong code reconnects).
+        error: Option<String>,
+    },
+    /// Pairing by request: check that both screens show this code.
+    Compare {
+        name: String,
+        code: String,
+        attempt: u64,
+        since: Instant,
+        comparison: Option<Box<Comparison>>,
+    },
+    /// Confirmed here, waiting for the other owner.
+    PairWaiting {
+        name: String,
+        code: String,
+        since: Instant,
+        closer: Option<Closer>,
+        attempt: u64,
+    },
+    PairDeclined {
+        name: String,
+    },
 }
 
 pub struct SendTo {
@@ -387,7 +451,8 @@ impl SendTo {
 pub struct CodeEntry {
     pub name: String,
     pub found: Found,
-    pub out: Outgoing,
+    /// None when pairing from Devices (nothing to send afterwards).
+    pub out: Option<Outgoing>,
     pub input: String,
     pub error: Option<String>,
     pub attempt: u64,
@@ -402,6 +467,8 @@ impl CodeEntry {
 
 pub struct Sending {
     pub name: String,
+    /// The other device's fingerprint (it becomes the default).
+    pub peer_id: String,
     pub out: Outgoing,
     pub attempt: u64,
     /// None until the other side accepted and the first file starts.
@@ -440,6 +507,15 @@ pub enum Incoming {
         always: bool,
         accept: bool,
     },
+    /// Another device asks to pair; both screens show `code`.
+    PairRequest {
+        id: u64,
+        name: String,
+        os: Os,
+        code: String,
+        since: Instant,
+        accept: bool,
+    },
 }
 
 /// Tracks being received, shown in the transfers panel: nothing blocks
@@ -459,8 +535,9 @@ pub enum ShareEvent {
 
 static ATTEMPTS: AtomicU64 = AtomicU64::new(1);
 
-/// Connects to `found` in the background.
-pub fn connect(found: &Found, out: Outgoing, error: Option<String>, tx: Sender<AppEvent>) -> View {
+/// Connects to `found` in the background; the result comes as `Connected`
+/// with the returned attempt number.
+pub fn spawn_connect(found: &Found, intent: Intent, tx: Sender<AppEvent>) -> u64 {
     let attempt = ATTEMPTS.fetch_add(1, Ordering::Relaxed);
     let addrs = found.addrs.clone();
     thread::spawn(move || {
@@ -469,13 +546,19 @@ pub fn connect(found: &Found, out: Outgoing, error: Option<String>, tx: Sender<A
             &addrs,
             &cast::device_name(),
             Os::Pc,
-            Intent::Send,
+            intent,
         );
         let _ = tx.send(AppEvent::Share(ShareEvent::Connected(
             attempt,
             Box::new(result),
         )));
     });
+    attempt
+}
+
+/// Connects to send `out`, showing "Connecting to…".
+pub fn connect(found: &Found, out: Outgoing, error: Option<String>, tx: Sender<AppEvent>) -> View {
+    let attempt = spawn_connect(found, Intent::Send, tx);
     View::Connecting {
         name: found.name.clone(),
         found: found.clone(),
@@ -485,10 +568,33 @@ pub fn connect(found: &Found, out: Outgoing, error: Option<String>, tx: Sender<A
     }
 }
 
+/// Connects to pair with `found` (a request, or its code if it shows one).
+pub fn pair(found: &Found, error: Option<String>, tx: Sender<AppEvent>) -> View {
+    View::PairConnecting {
+        name: found.name.clone(),
+        found: found.clone(),
+        attempt: spawn_connect(found, Intent::Pair, tx),
+        error,
+    }
+}
+
+/// Confirms the compared code in the background; the end comes as `Paired`.
+pub fn confirm(comparison: Comparison, attempt: u64, tx: Sender<AppEvent>) -> Option<Closer> {
+    let closer = comparison.closer().ok();
+    thread::spawn(move || {
+        let result = comparison.confirm();
+        let _ = tx.send(AppEvent::Share(ShareEvent::Paired(
+            attempt,
+            Box::new(result),
+        )));
+    });
+    closer
+}
+
 pub fn ask_code(
     name: String,
     found: Found,
-    out: Outgoing,
+    out: Option<Outgoing>,
     pending: Pending,
     error: Option<String>,
     attempt: u64,
@@ -523,6 +629,7 @@ pub fn submit_code(entry: &mut CodeEntry, tx: Sender<AppEvent>) {
 /// Offers the tracks on `link` and sends what the other side wants.
 pub fn send(link: Link, out: Outgoing, attempt: u64, tx: Sender<AppEvent>) -> Sending {
     let name = link.peer().name.clone();
+    let peer_id = link.peer().id.clone();
     let closer = link.closer().ok();
     let cancel = Arc::new(AtomicBool::new(false));
     let cancelled = cancel.clone();
@@ -544,6 +651,7 @@ pub fn send(link: Link, out: Outgoing, attempt: u64, tx: Sender<AppEvent>) -> Se
     });
     Sending {
         name,
+        peer_id,
         out,
         attempt,
         progress: None,

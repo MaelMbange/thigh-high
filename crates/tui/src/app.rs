@@ -35,8 +35,19 @@ pub enum Focus {
 
 /// Keys pressed this soon after a consent prompt appears are ignored.
 const PROMPT_GRACE: std::time::Duration = std::time::Duration::from_millis(600);
+/// A short message at the bottom right of the screen.
+pub struct Toast {
+    pub text: String,
+    pub since: Instant,
+    pub error: bool,
+    /// Stays until replaced (e.g. waiting for the other device).
+    pub sticky: bool,
+}
+
 /// How long a toast stays on screen.
 const TOAST_TIME: std::time::Duration = std::time::Duration::from_secs(5);
+/// A quick send with no answer after this long says it's waiting.
+const WAIT_HINT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// The choices of the local network menu (`c`).
 pub const MENU_BROADCAST: u8 = 0;
@@ -153,8 +164,13 @@ pub struct App {
     pub sending: Option<Sending>,
     /// Tracks being received, in the background.
     pub receiving: Option<Receiving>,
-    /// A short message that goes away by itself: (text, since, is an error).
-    pub toast: Option<(String, Instant, bool)>,
+    /// A short message at the bottom right.
+    pub toast: Option<Toast>,
+    /// `e` sending straight to the default device: connecting.
+    quick: Option<(u64, String, Outgoing)>,
+    /// A pairing request this owner accepted, waiting for the other owner
+    /// to confirm too: (prompt id, name).
+    pair_accepted: Option<(u64, String)>,
     /// Tracks marked with `m`, sent together with `e`.
     pub marked: HashSet<PathBuf>,
     pub repeat: Repeat,
@@ -220,6 +236,8 @@ impl App {
             sending: None,
             receiving: None,
             toast: None,
+            quick: None,
+            pair_accepted: None,
             marked: HashSet::new(),
             repeat: Repeat::default(),
             list_state,
@@ -1246,6 +1264,9 @@ impl App {
     fn start_receiving(&mut self) {
         self.share.start(&self.music_dir);
         self.share.set_known(&self.tracks);
+        // Looks from the start: the first e finds the default device, and
+        // Devices lists nearby ones without waiting.
+        self.share.browse();
         if let Some(err) = &self.share.error {
             self.status = format!("Devices: {err}");
         }
@@ -1278,11 +1299,43 @@ impl App {
             .filter(|t| self.marked.contains(&t.path))
             .cloned()
             .collect();
-        if !marked.is_empty() {
-            self.open_send_to(Outgoing::new(marked, true));
+        let out = if !marked.is_empty() {
+            Outgoing::new(marked, true)
         } else if let Some(track) = self.selected_track().cloned() {
-            self.open_send_to(Outgoing::new(vec![track], false));
+            Outgoing::new(vec![track], false)
+        } else {
+            return;
+        };
+        self.quick_send(out);
+    }
+
+    /// `e`: straight to the default device, nothing to open; Send to… when
+    /// there's no default or it isn't visible (the pick becomes the default).
+    fn quick_send(&mut self, out: Outgoing) {
+        self.share.browse();
+        self.share.refresh();
+        let target = self.share.default_target();
+        let Some(target) = target.filter(|_| self.sending.is_none() && self.quick.is_none()) else {
+            return self.open_send_to(out);
+        };
+        if out.tracks.len() > thigh_high_cast::share::MAX_ITEMS {
+            self.show_toast(
+                "Too many tracks (500 at most) or file too big.".into(),
+                true,
+            );
+            return;
         }
+        let what = match out.tracks.as_slice() {
+            [track] => track.title.clone(),
+            many => tracks(many.len()),
+        };
+        self.show_sticky(format!("Sending {what} to {}…", target.found.name));
+        let attempt = share::spawn_connect(
+            &target.found,
+            thigh_high_cast::share::Intent::Send,
+            self.tx.clone(),
+        );
+        self.quick = Some((attempt, target.found.name.clone(), out));
     }
 
     /// `E`: sends every track shown (the filtered list).
@@ -1298,6 +1351,10 @@ impl App {
     }
 
     fn open_send_to(&mut self, out: Outgoing) {
+        if let Some((_, name, _)) = &self.quick {
+            self.status = format!("Still sending to {name}");
+            return;
+        }
         if let Some(sending) = &self.sending {
             // One sending at a time: show the one going on.
             self.status = format!("Still sending to {}", sending.name);
@@ -1384,18 +1441,30 @@ impl App {
                 }
                 KeyCode::Enter if entry.can_submit() => {
                     share::submit_code(entry, self.tx.clone());
-                    self.share_view = Some(View::Connecting {
-                        name: entry.name.clone(),
-                        found: entry.found.clone(),
-                        out: entry.out.clone(),
-                        attempt: entry.attempt,
-                        error: None,
+                    let (name, found, attempt) =
+                        (entry.name.clone(), entry.found.clone(), entry.attempt);
+                    self.share_view = Some(match entry.out.clone() {
+                        Some(out) => View::Connecting {
+                            name,
+                            found,
+                            out,
+                            attempt,
+                            error: None,
+                        },
+                        None => View::PairConnecting {
+                            name,
+                            found,
+                            attempt,
+                            error: None,
+                        },
                     });
                 }
-                KeyCode::Esc => {
-                    let out = entry.out.clone();
-                    self.share_view = Some(View::SendTo(share::SendTo::new(out, None)));
-                }
+                KeyCode::Esc => match entry.out.clone() {
+                    Some(out) => {
+                        self.share_view = Some(View::SendTo(share::SendTo::new(out, None)))
+                    }
+                    None => self.open_devices(),
+                },
                 _ => {}
             },
             View::Sending => match key.code {
@@ -1409,8 +1478,21 @@ impl App {
                 _ => {}
             },
             View::Devices(devices) => {
+                // Paired devices, then nearby ones, in one list.
                 let list = self.share.devices();
-                let selected = devices.state.selected().and_then(|i| list.get(i)).cloned();
+                let nearby = self.share.nearby();
+                let total = list.len() + nearby.len();
+                let index = devices
+                    .state
+                    .selected()
+                    .unwrap_or(0)
+                    .min(total.saturating_sub(1));
+                devices.state.select(Some(index));
+                let selected = list.get(index).cloned();
+                let near = index
+                    .checked_sub(list.len())
+                    .and_then(|i| nearby.get(i))
+                    .cloned();
                 match key.code {
                     KeyCode::Down | KeyCode::Char('j') => devices.state.select_next(),
                     KeyCode::Up | KeyCode::Char('k') => devices.state.select_previous(),
@@ -1439,6 +1521,24 @@ impl App {
                             };
                         }
                     }
+                    KeyCode::Char('d') => {
+                        if let Some(device) = selected {
+                            self.share.set_default(&device.id);
+                            self.status = format!("e now sends to {}", device.name);
+                        }
+                    }
+                    KeyCode::Char('p') | KeyCode::Enter => {
+                        let Some(found) = near else {
+                            return;
+                        };
+                        if !self.share.receive {
+                            self.status = "Turn on Receive tracks (r) to pair a device".into();
+                        } else if !found.compatible {
+                            self.show_toast(share::kind_text(&found.name, "protocol", ""), true);
+                        } else {
+                            self.share_view = Some(View::PairWays { found });
+                        }
+                    }
                     KeyCode::Char('n') => match self.share.open_pairing() {
                         Some(_) => self.share_view = Some(View::Pairing),
                         None => {
@@ -1458,6 +1558,61 @@ impl App {
             View::Pairing => {
                 if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
                     self.share.close_pairing();
+                    self.open_devices();
+                }
+            }
+            // Both ways connect with Intent::Pair: a device showing its
+            // code answers with NeedCode, any other with a code comparison.
+            View::PairWays { found } => match key.code {
+                KeyCode::Char('r') | KeyCode::Char('c') | KeyCode::Enter => {
+                    let found = found.clone();
+                    self.share_view = Some(share::pair(&found, None, self.tx.clone()));
+                }
+                KeyCode::Esc | KeyCode::Char('q') => self.open_devices(),
+                _ => {}
+            },
+            View::PairConnecting { .. } => {
+                if matches!(key.code, KeyCode::Esc | KeyCode::Char('q')) {
+                    // The connection is dropped when its answer comes.
+                    self.open_devices();
+                }
+            }
+            View::Compare {
+                attempt,
+                comparison,
+                name,
+                code,
+                ..
+            } => match key.code {
+                KeyCode::Char('y') | KeyCode::Enter => {
+                    let Some(comparison) = comparison.take() else {
+                        return;
+                    };
+                    let (name, code, attempt) = (name.clone(), code.clone(), *attempt);
+                    let closer = share::confirm(*comparison, attempt, self.tx.clone());
+                    self.share_view = Some(View::PairWaiting {
+                        name,
+                        code,
+                        since: Instant::now(),
+                        closer,
+                        attempt,
+                    });
+                }
+                // Different codes: not the right device. Dropping the
+                // connection tells the other side.
+                KeyCode::Char('n') | KeyCode::Esc => self.open_devices(),
+                _ => {}
+            },
+            View::PairWaiting { closer, .. } => {
+                if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
+                    if let Some(closer) = closer {
+                        closer.close();
+                    }
+                    self.open_devices();
+                }
+            }
+            View::PairDeclined { .. } => {
+                if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
                     self.open_devices();
                 }
             }
@@ -1520,6 +1675,38 @@ impl App {
                     self.status = "Declined".into();
                 }
             }
+            Some(Incoming::PairRequest {
+                id, since, accept, ..
+            }) => {
+                if since.elapsed() < PROMPT_GRACE {
+                    return;
+                }
+                let answer = match key.code {
+                    KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::Tab
+                    | KeyCode::BackTab
+                    | KeyCode::Char('h')
+                    | KeyCode::Char('l') => {
+                        *accept = !*accept;
+                        return;
+                    }
+                    KeyCode::Char('y') => true,
+                    KeyCode::Char('n') | KeyCode::Esc => false,
+                    KeyCode::Enter => *accept,
+                    _ => return,
+                };
+                // Paired (HostEvent::Paired) once the other owner confirmed too.
+                host.answer(*id, answer, false);
+                if let Some(Incoming::PairRequest { id, name, .. }) = self.incoming.take() {
+                    if answer {
+                        self.show_sticky(format!("Waiting for {name}…"));
+                        self.pair_accepted = Some((id, name));
+                    } else {
+                        self.status = "Pairing declined".into();
+                    }
+                }
+            }
             None => {}
         }
     }
@@ -1530,9 +1717,41 @@ impl App {
         if self
             .toast
             .as_ref()
-            .is_some_and(|(_, since, _)| since.elapsed() > TOAST_TIME)
+            .is_some_and(|t| !t.sticky && t.since.elapsed() > TOAST_TIME)
         {
             self.toast = None;
+        }
+        // A quick send still waiting after a moment: the other owner is asked.
+        if let Some(sending) = &self.sending
+            && sending.progress.is_none()
+            && !matches!(self.share_view, Some(View::Sending))
+            && self
+                .toast
+                .as_ref()
+                .is_some_and(|t| t.sticky && t.since.elapsed() > WAIT_HINT)
+            && !self
+                .toast
+                .as_ref()
+                .is_some_and(|t| t.text.starts_with("Waiting"))
+        {
+            let text = format!("Waiting for {} to accept…", sending.name);
+            self.show_sticky(text);
+        }
+        // The other owner may refuse before this one confirms.
+        if let Some(View::Compare {
+            comparison: Some(comparison),
+            name,
+            ..
+        }) = &mut self.share_view
+            && let Some(err) = comparison.ended()
+        {
+            let name = name.clone();
+            if matches!(err, thigh_high_cast::share::Error::Declined) {
+                self.share_view = Some(View::PairDeclined { name });
+            } else {
+                self.show_toast(share::error_text(&name, &err), true);
+                self.open_devices();
+            }
         }
         self.share.refresh();
         while let Some(event) = self.share.host.as_ref().and_then(|h| h.poll_event()) {
@@ -1550,13 +1769,24 @@ impl App {
         use thigh_high_cast::share::HostEvent;
         match event {
             HostEvent::Paired(device) => {
+                self.pair_accepted = None;
                 self.share.pairing_closed();
                 if matches!(self.share_view, Some(View::Pairing)) {
                     self.open_devices();
                 }
-                self.status = format!("Paired with {}", device.name);
+                self.show_toast(format!("Paired with {}", device.name), false);
             }
             HostEvent::PairingClosed => self.share.pairing_closed(),
+            HostEvent::PairRequest { id, name, os, code } => {
+                self.incoming = Some(Incoming::PairRequest {
+                    id,
+                    name,
+                    os,
+                    code,
+                    since: Instant::now(),
+                    accept: true,
+                });
+            }
             HostEvent::Offer(offer) => {
                 if offer.needs_answer {
                     self.incoming = Some(Incoming::Prompt {
@@ -1584,6 +1814,16 @@ impl App {
                     });
                 }
             }
+            HostEvent::PromptClosed { id }
+                if self
+                    .pair_accepted
+                    .as_ref()
+                    .is_some_and(|(shown, _)| *shown == id) =>
+            {
+                if let Some((_, name)) = self.pair_accepted.take() {
+                    self.show_toast(format!("{name} didn't confirm the pairing."), true);
+                }
+            }
             HostEvent::PromptClosed { id } => {
                 let name = match &self.incoming {
                     Some(Incoming::Prompt { offer, .. }) if offer.id == id => {
@@ -1592,6 +1832,9 @@ impl App {
                     Some(Incoming::RelayPrompt { ask, .. }) if ask.id == id => {
                         Some(ask.from.name.clone())
                     }
+                    Some(Incoming::PairRequest {
+                        id: shown, name, ..
+                    }) if *shown == id => Some(name.clone()),
                     _ => None,
                 };
                 if let Some(name) = name {
@@ -1631,16 +1874,15 @@ impl App {
                 // A short note that goes away by itself: nothing to close.
                 match error_kind.map(|kind| share::received_error(&from.name, kind)) {
                     Some(error) => self.show_toast(error, true),
-                    None if report.sent == 0 => {}
-                    None => self.show_toast(
-                        format!(
-                            "{} received from {}, {} already here",
-                            tracks(report.sent),
-                            from.name,
-                            report.already
-                        ),
-                        false,
-                    ),
+                    None if report.sent + report.already == 0 => {}
+                    None => {
+                        // Counted with the ones already here (docs/share.md).
+                        let n = report.sent + report.already;
+                        self.show_toast(
+                            format!("Received {} from {}", tracks(n), from.name),
+                            false,
+                        );
+                    }
                 }
             }
             HostEvent::RelayDownload { id, url } => {
@@ -1690,75 +1932,142 @@ impl App {
         use thigh_high_cast::share::{Connected, Error};
         match event {
             ShareEvent::Connected(attempt, result) => {
-                let Some(View::Connecting {
-                    name,
-                    found,
-                    out,
-                    attempt: current,
-                    error,
-                }) = self.share_view.take()
-                else {
+                // `e` straight to the default device: no dialog.
+                if self.quick.as_ref().is_some_and(|(a, ..)| *a == attempt) {
+                    let Some((_, name, out)) = self.quick.take() else {
+                        return;
+                    };
+                    match *result {
+                        Ok(Connected::Ready(link)) => {
+                            self.sending = Some(share::send(link, out, attempt, self.tx.clone()));
+                        }
+                        Ok(_) => self.show_toast(share::kind_text(&name, "not_paired", ""), true),
+                        Err(err) => self.show_toast(share::error_text(&name, &err), true),
+                    }
                     return;
-                };
-                if current != attempt {
-                    self.share_view = Some(View::Connecting {
+                }
+                match self.share_view.take() {
+                    Some(View::Connecting {
                         name,
                         found,
                         out,
                         attempt: current,
                         error,
-                    });
-                    return;
+                    }) if current == attempt => {
+                        self.share_view = Some(match *result {
+                            Ok(Connected::Ready(link)) => {
+                                return self.start_sending(link, out, attempt);
+                            }
+                            Ok(Connected::NeedsCode(pending)) => {
+                                share::ask_code(name, found, Some(out), pending, error, attempt)
+                            }
+                            Ok(Connected::Compare(_)) => View::SendTo(share::SendTo::new(
+                                out,
+                                Some(share::kind_text(&name, "protocol", "")),
+                            )),
+                            Err(err) => View::SendTo(share::SendTo::new(
+                                out,
+                                Some(share::error_text(&name, &err)),
+                            )),
+                        });
+                    }
+                    Some(View::PairConnecting {
+                        name,
+                        found,
+                        attempt: current,
+                        error,
+                    }) if current == attempt => match *result {
+                        Ok(Connected::Ready(link)) => {
+                            // It knew us already: nothing more to do.
+                            link.close();
+                            self.show_toast(format!("Paired with {name}"), false);
+                            self.open_devices();
+                        }
+                        Ok(Connected::NeedsCode(pending)) => {
+                            self.share_view =
+                                Some(share::ask_code(name, found, None, pending, error, attempt));
+                        }
+                        Ok(Connected::Compare(comparison)) => {
+                            self.share_view = Some(View::Compare {
+                                name,
+                                code: comparison.code().to_string(),
+                                attempt,
+                                since: Instant::now(),
+                                comparison: Some(Box::new(comparison)),
+                            });
+                        }
+                        Err(err) => {
+                            self.show_toast(share::error_text(&name, &err), true);
+                            self.open_devices();
+                        }
+                    },
+                    // Not for the screen shown now (cancelled meanwhile).
+                    other => self.share_view = other,
                 }
-                self.share_view = Some(match *result {
-                    Ok(Connected::Ready(link)) => {
-                        return self.start_sending(link, out, attempt);
-                    }
-                    Ok(Connected::NeedsCode(pending)) => {
-                        share::ask_code(name, found, out, pending, error, attempt)
-                    }
-                    Err(err) => View::SendTo(share::SendTo::new(
-                        out,
-                        Some(share::error_text(&name, &err)),
-                    )),
-                });
             }
-            ShareEvent::Paired(attempt, result) => {
-                let Some(View::Connecting {
+            ShareEvent::Paired(attempt, result) => match self.share_view.take() {
+                Some(View::Connecting {
                     name,
                     found,
                     out,
                     attempt: current,
-                    error,
-                }) = self.share_view.take()
-                else {
-                    return;
-                };
-                if current != attempt {
-                    self.share_view = Some(View::Connecting {
-                        name,
-                        found,
-                        out,
-                        attempt: current,
-                        error,
+                    ..
+                }) if current == attempt => {
+                    self.share_view = Some(match *result {
+                        Ok(link) => return self.start_sending(link, out, attempt),
+                        // The connection is spent: connect again to ask again.
+                        Err(err @ (Error::WrongCode | Error::CodeChanged)) => share::connect(
+                            &found,
+                            out,
+                            Some(share::error_text(&name, &err)),
+                            self.tx.clone(),
+                        ),
+                        Err(err) => View::SendTo(share::SendTo::new(
+                            out,
+                            Some(share::error_text(&name, &err)),
+                        )),
                     });
-                    return;
                 }
-                self.share_view = Some(match *result {
-                    Ok(link) => return self.start_sending(link, out, attempt),
-                    // The connection is spent: connect again to ask again.
-                    Err(err @ (Error::WrongCode | Error::CodeChanged)) => share::connect(
-                        &found,
-                        out,
-                        Some(share::error_text(&name, &err)),
-                        self.tx.clone(),
-                    ),
-                    Err(err) => View::SendTo(share::SendTo::new(
-                        out,
-                        Some(share::error_text(&name, &err)),
-                    )),
-                });
-            }
+                Some(View::PairConnecting {
+                    name,
+                    found,
+                    attempt: current,
+                    ..
+                }) if current == attempt => match *result {
+                    Ok(link) => {
+                        link.close();
+                        self.show_toast(format!("Paired with {name}"), false);
+                        self.open_devices();
+                    }
+                    Err(err @ (Error::WrongCode | Error::CodeChanged)) => {
+                        let text = share::error_text(&name, &err);
+                        self.share_view = Some(share::pair(&found, Some(text), self.tx.clone()));
+                    }
+                    Err(err) => {
+                        self.show_toast(share::error_text(&name, &err), true);
+                        self.open_devices();
+                    }
+                },
+                Some(View::PairWaiting {
+                    name,
+                    attempt: current,
+                    ..
+                }) if current == attempt => match *result {
+                    Ok(link) => {
+                        link.close();
+                        self.show_toast(format!("Paired with {name}"), false);
+                        self.open_devices();
+                    }
+                    Err(Error::Declined) => {
+                        self.share_view = Some(View::PairDeclined { name });
+                    }
+                    Err(err) => {
+                        self.show_toast(share::error_text(&name, &err), true);
+                        self.open_devices();
+                    }
+                },
+                other => self.share_view = other,
+            },
             ShareEvent::Progress(attempt, progress) => {
                 if let Some(sending) = &mut self.sending
                     && sending.attempt == attempt
@@ -1782,15 +2091,21 @@ impl App {
                         if sending.out.marked {
                             self.marked.clear();
                         }
-                        let text = match report.already {
-                            0 => format!("Sent {} to {}", tracks(report.sent), sending.name),
-                            n => format!(
-                                "Sent {} to {} · {n} already on {}: not sent again",
-                                tracks(report.sent),
-                                sending.name,
-                                sending.name
-                            ),
-                        };
+                        // The last device sent to is the one `e` uses next.
+                        self.share.set_default(&sending.peer_id);
+                        let name = &sending.name;
+                        let text =
+                            match (report.sent, report.already, sending.out.tracks.as_slice()) {
+                                (0, _, _) => format!("{name}: already there"),
+                                (1, 0, [track]) => format!("Sent to {name}: {}", track.title),
+                                (sent, 0, _) => format!("Sent to {name}: {}", tracks(sent)),
+                                (sent, already, _) => {
+                                    format!(
+                                        "Sent to {name}: {}, {already} already there",
+                                        tracks(sent)
+                                    )
+                                }
+                            };
                         let text = match report.failed {
                             0 => text,
                             n => format!("{text} · {n} failed"),
@@ -1839,7 +2154,22 @@ impl App {
 
     pub fn show_toast(&mut self, text: String, error: bool) {
         self.status = text.clone();
-        self.toast = Some((text, Instant::now(), error));
+        self.toast = Some(Toast {
+            text,
+            since: Instant::now(),
+            error,
+            sticky: false,
+        });
+    }
+
+    fn show_sticky(&mut self, text: String) {
+        self.status = text.clone();
+        self.toast = Some(Toast {
+            text,
+            since: Instant::now(),
+            error: false,
+            sticky: true,
+        });
     }
 
     pub fn current_track(&self) -> Option<&Track> {

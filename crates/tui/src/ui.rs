@@ -98,6 +98,21 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     }
 }
 
+/// "482913" → "4 8 2   9 1 3", the code to compare, big and airy.
+fn big_code(code: &str) -> String {
+    let spaced = |part: &str| part.chars().map(String::from).collect::<Vec<_>>().join(" ");
+    let (a, b) = code.split_at(code.len().min(3));
+    format!("{}   {}", spaced(a), spaced(b))
+}
+
+/// " 54 s ": what's left of a 60 s prompt.
+fn seconds_left(since: &std::time::Instant) -> String {
+    let left = thigh_high_cast::share::CONSENT_TIMEOUT
+        .as_secs()
+        .saturating_sub(since.elapsed().as_secs());
+    format!(" {left} s ")
+}
+
 /// Groups digits by three: "123456" → "123 456".
 fn spaced_code(code: &str) -> String {
     let (a, b) = code.split_at(code.len().min(3));
@@ -657,7 +672,7 @@ fn draw_downloads(frame: &mut Frame, app: &App, area: Rect) {
 
 /// A short message at the bottom right that goes away by itself.
 fn draw_toast(frame: &mut Frame, app: &App, body: Rect) {
-    let Some((text, _, error)) = &app.toast else {
+    let Some(crate::app::Toast { text, error, .. }) = &app.toast else {
         return;
     };
     let colors = colors(app);
@@ -967,15 +982,27 @@ fn help_line(app: &App, colors: Colors) -> Line<'static> {
             Some(View::Devices(_)) => &[
                 ("↑↓", "device"),
                 ("r", "receive"),
-                ("Space", "auto-accept"),
+                ("Space", "auto"),
+                ("d", "default"),
                 ("o", "forget"),
-                ("n", "pair a device"),
+                ("p", "pair"),
+                ("n", "show my code"),
                 ("Esc", "back"),
             ],
             Some(View::Pairing) => &[("Esc", "cancel")],
+            Some(View::PairWays { .. }) => &[("r", "request"), ("c", "code"), ("Esc", "back")],
+            Some(View::PairConnecting { .. } | View::PairWaiting { .. }) => &[("Esc", "cancel")],
+            Some(View::Compare { .. }) => &[("y", "confirm"), ("n", "cancel")],
+            Some(View::PairDeclined { .. }) => &[("Enter", "OK")],
         },
     };
     let keys = match &app.incoming {
+        Some(Incoming::PairRequest { .. }) => &[
+            ("y", "pair"),
+            ("n", "decline"),
+            ("←→", "choose"),
+            ("Enter", "confirm"),
+        ][..],
         Some(Incoming::Prompt { .. } | Incoming::RelayPrompt { .. }) => &[
             ("y", "accept"),
             ("n", "decline"),
@@ -1145,23 +1172,7 @@ fn draw_share(frame: &mut Frame, app: &mut App) {
                 .state
                 .selected()
                 .map(|i| i.min(targets.len().saturating_sub(1)));
-            let paired: Vec<_> = targets
-                .iter()
-                .enumerate()
-                .filter(|(_, t)| t.paired)
-                .collect();
-            let new: Vec<_> = targets
-                .iter()
-                .enumerate()
-                .filter(|(_, t)| !t.paired)
-                .collect();
-            let height = 9
-                + paired.len().max(1) as u16
-                + if new.is_empty() {
-                    0
-                } else {
-                    new.len() as u16 + 2
-                };
+            let height = 10 + targets.len().max(1) as u16 + u16::from(send_to.error.is_some());
             let inner = dialog(
                 frame,
                 colors,
@@ -1176,48 +1187,34 @@ fn draw_share(frame: &mut Frame, app: &mut App) {
                 Line::from(""),
                 Line::from("My devices").fg(colors.tertiary),
             ];
-            if paired.is_empty() {
-                lines.push(dim(if targets.is_empty() {
-                    "  Looking for your devices on this network…"
+            if targets.is_empty() {
+                lines.push(dim(if app.share.devices().is_empty() {
+                    "  No paired device yet."
                 } else {
-                    "  None of them is visible right now."
+                    "  Looking for your devices on this network…"
                 }));
             }
-            for (i, target) in &paired {
+            for (i, target) in targets.iter().enumerate() {
                 // No "accepts automatically" here: we only know our own
                 // setting for that device, not whether it will ask (spec).
-                let detail = share::os_label(target.found.os).to_string();
+                let mut detail = share::os_label(target.found.os).to_string();
+                if target.default {
+                    detail += " · ★ default";
+                }
                 lines.push(row(
                     format!("  {}", target.found.name),
                     vec![Span::from(detail).fg(colors.tertiary)],
                     width,
-                    selected == Some(*i),
+                    selected == Some(i),
                     colors,
                 ));
             }
-            if !new.is_empty() {
-                lines.push(Line::from(""));
-                lines.push(Line::from("Pair a new device").fg(colors.tertiary));
-                for (i, target) in &new {
-                    lines.push(row(
-                        format!("  {}", target.found.name),
-                        vec![
-                            Span::from(format!("{} · code", share::os_label(target.found.os)))
-                                .fg(colors.tertiary),
-                        ],
-                        width,
-                        selected == Some(*i),
-                        colors,
-                    ));
-                }
-            }
             lines.push(Line::from(""));
-            match &send_to.error {
-                Some(err) => lines.push(Line::from(err.clone()).red()),
-                None => lines.push(dim(
-                    "Not listed? On the other device: Devices › Pair a device.",
-                )),
+            if let Some(err) = &send_to.error {
+                lines.push(Line::from(err.clone()).red());
             }
+            lines.push(dim("The device you pick becomes the default for e."));
+            lines.push(dim("To pair a new one: c › Devices (a)."));
             frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
         }
         View::Connecting { name, .. } => {
@@ -1237,10 +1234,14 @@ fn draw_share(frame: &mut Frame, app: &mut App) {
             frame.render_widget(Paragraph::new(lines), inner);
         }
         View::Code(entry) => {
+            let title = match entry.out {
+                Some(_) => "Send to…".to_string(),
+                None => format!("Pair {}", entry.name),
+            };
             let inner = dialog(
                 frame,
                 colors,
-                "Send to…",
+                &title,
                 (60, 14),
                 Some(" Enter confirm · Esc cancel ".into()),
             );
@@ -1349,14 +1350,19 @@ fn draw_share(frame: &mut Frame, app: &mut App) {
         }
         View::Devices(devices) => {
             let list = app.share.devices();
-            let height = 11 + list.len().max(1) as u16 + u16::from(app.share.error.is_some());
+            let nearby = app.share.nearby();
+            let height = 13
+                + list.len().max(1) as u16
+                + nearby.len().max(1) as u16
+                + u16::from(app.share.error.is_some());
             let inner = dialog(
                 frame,
                 colors,
                 "Devices",
-                (64, height),
-                Some(" Space auto-accept · o forget · Esc ".into()),
+                (66, height),
+                Some(" Space auto · d default · o forget · p pair · Esc ".into()),
             );
+            let width = inner.width as usize;
             let receive = if app.share.receive {
                 "My devices"
             } else {
@@ -1378,34 +1384,69 @@ fn draw_share(frame: &mut Frame, app: &mut App) {
                 lines.push(Line::from(err.clone()).red());
             }
             lines.push(Line::from(""));
-            lines.push(Line::from("Paired devices").fg(colors.tertiary));
+            lines.push(Line::from("My devices").fg(colors.tertiary));
             if list.is_empty() {
-                lines.push(dim("  None yet."));
+                lines.push(dim("  No paired device yet."));
             }
+            let total = list.len() + nearby.len();
             let selected = devices
                 .state
                 .selected()
-                .map(|i| i.min(list.len().saturating_sub(1)));
+                .map(|i| i.min(total.saturating_sub(1)));
+            let highlight = |text: String| {
+                Line::from(format!("{text:<width$}"))
+                    .fg(Color::Black)
+                    .bg(colors.primary)
+                    .bold()
+            };
             for (i, device) in list.iter().enumerate() {
                 let check = if device.auto_accept { "[x]" } else { "[ ]" };
-                let name = format!("  {}", device.name);
+                let default = if app.share.default.as_deref() == Some(device.id.as_str()) {
+                    "   ★ default"
+                } else {
+                    ""
+                };
+                let name = format!("{:<20}", format!("  {}", device.name));
                 let os = format!("{:<9}", share::os_label(device.os));
-                let text = format!("{name:<22}{os}{check} accept automatically");
                 lines.push(if selected == Some(i) {
-                    Line::from(format!("{text:<width$}", width = inner.width as usize))
-                        .fg(Color::Black)
-                        .bg(colors.primary)
-                        .bold()
+                    highlight(format!("{name}{os}{check} auto{default}"))
                 } else {
                     Line::from(vec![
-                        Span::from(format!("{name:<22}")),
+                        Span::from(name),
                         Span::from(os).fg(colors.tertiary),
-                        Span::from(format!("{check} accept automatically")),
+                        Span::from(format!("{check} auto")),
+                        Span::from(default).fg(colors.secondary).bold(),
                     ])
                 });
             }
             lines.push(Line::from(""));
-            lines.push(Line::from(button("Pair a device (n)", false, colors)).centered());
+            lines.push(Line::from(vec![
+                Span::from("Nearby").fg(colors.tertiary),
+                Span::from("   (not paired yet)").dark_gray(),
+            ]));
+            if nearby.is_empty() {
+                lines.push(dim("  Looking on this network…"));
+            }
+            for (k, found) in nearby.iter().enumerate() {
+                let hint = match (found.compatible, found.pairing) {
+                    (false, _) => "other version",
+                    (true, true) => "p pair · shows a code",
+                    (true, false) => "p pair",
+                };
+                let name = format!("{:<20}", format!("  {}", found.name));
+                let os = format!("{:<9}", share::os_label(found.os));
+                lines.push(if selected == Some(list.len() + k) {
+                    highlight(format!("{name}{os}{hint}"))
+                } else {
+                    Line::from(vec![
+                        Span::from(name),
+                        Span::from(os).fg(colors.tertiary),
+                        Span::from(hint).dark_gray(),
+                    ])
+                });
+            }
+            lines.push(Line::from(""));
+            lines.push(Line::from(button("Show my code (n)", false, colors)).centered());
             frame.render_widget(Paragraph::new(lines), inner);
         }
         View::Pairing => {
@@ -1425,14 +1466,17 @@ fn draw_share(frame: &mut Frame, app: &mut App) {
             );
             let lines = vec![
                 Line::from(""),
+                Line::from(vec![Span::from(
+                    "On the other device, open Devices, choose Pair next to ",
+                )])
+                .centered(),
                 Line::from(vec![
-                    Span::from("On the other device, choose "),
                     Span::from(crate::cast::device_name())
                         .fg(colors.secondary)
                         .bold(),
+                    Span::from(", then I have a code, and type this code:"),
                 ])
                 .centered(),
-                Line::from("in Send to…, then type this code:").centered(),
                 Line::from(""),
                 Line::from(spaced_code(&code))
                     .fg(colors.primary)
@@ -1443,6 +1487,130 @@ fn draw_share(frame: &mut Frame, app: &mut App) {
                 Line::from(""),
                 Line::from(""),
                 Line::from(button("Cancel", true, colors)).centered(),
+            ];
+            frame.render_widget(Paragraph::new(lines), inner);
+        }
+        View::PairWays { found } => {
+            let inner = dialog(
+                frame,
+                colors,
+                &format!("Pair {}", found.name),
+                (60, 14),
+                Some(" Esc ".into()),
+            );
+            let lines = vec![
+                Line::from(""),
+                Line::from("Send a request: both devices show the same code,").centered(),
+                Line::from("you check it and confirm.").centered(),
+                Line::from(""),
+                Line::from("Or, if it already shows its code (Show my code),").centered(),
+                Line::from("type it now.").centered(),
+                Line::from(""),
+                Line::from(""),
+                Line::from(vec![
+                    button("Send a request (r)", true, colors),
+                    Span::from("    "),
+                    button("I have a code (c)", false, colors),
+                ])
+                .centered(),
+            ];
+            frame.render_widget(Paragraph::new(lines), inner);
+        }
+        View::PairConnecting { name, .. } => {
+            let inner = dialog(
+                frame,
+                colors,
+                &format!("Pair {name}"),
+                (60, 14),
+                Some(" Esc cancel ".into()),
+            );
+            let lines = vec![
+                Line::from(""),
+                Line::from(""),
+                Line::from(""),
+                Line::from(format!("Connecting to {name}…")).centered(),
+            ];
+            frame.render_widget(Paragraph::new(lines), inner);
+        }
+        View::Compare {
+            name, code, since, ..
+        } => {
+            let inner = dialog(
+                frame,
+                colors,
+                &format!("Pair {name}"),
+                (60, 14),
+                Some(seconds_left(since)),
+            );
+            let lines = vec![
+                Line::from(""),
+                Line::from(vec![
+                    Span::from("Check that "),
+                    Span::from(name.clone()).fg(colors.secondary).bold(),
+                    Span::from(" shows this code"),
+                ])
+                .centered(),
+                Line::from(""),
+                Line::from(big_code(code))
+                    .fg(colors.primary)
+                    .bold()
+                    .centered(),
+                Line::from(""),
+                dim("If it's different, cancel: it's not the right device.").centered(),
+                Line::from(""),
+                Line::from(""),
+                Line::from(vec![
+                    button("Cancel (n)", false, colors),
+                    Span::from("    "),
+                    button("Confirm (y)", true, colors),
+                ])
+                .centered(),
+            ];
+            frame.render_widget(Paragraph::new(lines), inner);
+        }
+        View::PairWaiting {
+            name, code, since, ..
+        } => {
+            let inner = dialog(
+                frame,
+                colors,
+                &format!("Pair {name}"),
+                (60, 14),
+                Some(seconds_left(since)),
+            );
+            let lines = vec![
+                Line::from(""),
+                Line::from(""),
+                Line::from(vec![
+                    Span::from("Waiting for "),
+                    Span::from(name.clone()).fg(colors.secondary).bold(),
+                    Span::from("…"),
+                ])
+                .centered(),
+                Line::from(""),
+                dim(&format!("Code {} confirmed here.", spaced_code(code))).centered(),
+                dim(&format!("{name} must now accept it.")).centered(),
+                Line::from(""),
+                Line::from(""),
+                Line::from(""),
+                Line::from(button("Cancel", true, colors)).centered(),
+            ];
+            frame.render_widget(Paragraph::new(lines), inner);
+        }
+        View::PairDeclined { name } => {
+            let inner = dialog(frame, colors, &format!("Pair {name}"), (60, 14), None);
+            let lines = vec![
+                Line::from(""),
+                Line::from(""),
+                Line::from(""),
+                Line::from(format!("{name} declined the pairing."))
+                    .red()
+                    .centered(),
+                Line::from(""),
+                Line::from(""),
+                Line::from(""),
+                Line::from(""),
+                Line::from(button("OK", true, colors)).centered(),
             ];
             frame.render_widget(Paragraph::new(lines), inner);
         }
@@ -1486,6 +1654,49 @@ fn draw_incoming(frame: &mut Frame, app: &App) {
         return;
     };
     match incoming {
+        Incoming::PairRequest {
+            name,
+            os,
+            code,
+            since,
+            accept,
+            ..
+        } => {
+            let inner = dialog(
+                frame,
+                colors,
+                "Pairing request",
+                (68, 14),
+                Some(left(since)),
+            );
+            let lines = vec![
+                Line::from(""),
+                Line::from(vec![
+                    Span::from(name.clone()).fg(colors.secondary).bold(),
+                    Span::from(format!(
+                        " ({}) wants to pair with this device",
+                        share::os_label(*os)
+                    )),
+                ])
+                .centered(),
+                Line::from(""),
+                Line::from(big_code(code))
+                    .fg(colors.primary)
+                    .bold()
+                    .centered(),
+                Line::from(""),
+                dim(format!("Check that {name} shows the same code.")).centered(),
+                dim("It can then send you tracks (you accept each sending).".into()).centered(),
+                Line::from(""),
+                Line::from(vec![
+                    button("Decline (n)", !accept, colors),
+                    Span::from("    "),
+                    button("Pair (y)", *accept, colors),
+                ])
+                .centered(),
+            ];
+            frame.render_widget(Paragraph::new(lines), inner);
+        }
         Incoming::Prompt {
             offer,
             since,
