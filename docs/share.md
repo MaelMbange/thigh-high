@@ -224,7 +224,9 @@ Other calls: `open_pairing() -> code`, `pairing() -> (code, time left)`
 Sender: `share::connect_any(dir, addrs, name, os, Intent::Send|Relay|Pair)` →
 `Connected::Ready(Link)`, `Connected::NeedsCode(Pending)` → `pending.pair(code)`,
 or (Pair) `Connected::Compare(Comparison)` → show `comparison.code()`,
-then `comparison.confirm()` (waits for the other owner) or `closer()`.
+then `comparison.confirm()` (waits for the other owner) or `closer()`;
+poll `comparison.ended()` while the code is shown, to say "%s a refusé
+l'association." (or timeout / left) before this owner confirms.
 Then `link.send(playlist, &[Track], progress, cancelled) -> Report` or
 `link.relay(url, library, known, status, progress, cancelled) -> Report`.
 Blocking: run on a worker thread; `closer()` (a `share::Closer`) stops it
@@ -336,6 +338,18 @@ pour le retirer, vers la droite pour l'envoyer". Terminal Devices keys:
 Space auto-accept, `d` default, `o` forget, `p` pair (then `r` request /
 `c` code), `n` show my code; feedback in the bottom-right toast ("Sent to
 %s: %title"); Send to says "The device you pick becomes the default for e."
+
+Arbitrated from the iOS v1.3 build (apply on every app): "Envoyer une
+demande" and "J'ai un code" both connect with `Intent::Pair` (the core
+answers NeedCode if the other shows its code, else Compare); "Connexion à
+%s…" while connecting; the device that tapped Associer shows "En attente
+de %s…" until the other confirms, then "Associé à %s" (toast); the
+"Afficher mon code" sheet says "Sur l'autre appareil, ouvre Appareils,
+touche Associer à côté de « %s », puis J'ai un code, et tape ce code :";
+a transfer accepted by hand also continues as a notice ("Réception de
+%s… n/N" [Annuler], then "Reçu de %s : N morceaux" [Voir], N = received +
+already there), the prompt closes on Accepter — no transfer sheet any
+more.
 
 **Never block on receiving** (v1.3, after Mael's test of the terminal
 app): host events are polled all the time, whatever screen is open;

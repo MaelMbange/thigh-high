@@ -362,6 +362,27 @@ fn pairs_by_request() {
 }
 
 #[test]
+fn the_requester_sees_a_refusal_before_confirming() {
+    let s = setup("refused-early", false);
+    let host = s.host.clone();
+    let Connected::Compare(mut comparison) = connect(&s, Intent::Pair).unwrap() else {
+        panic!("a comparison is expected");
+    };
+    assert!(comparison.ended().is_none());
+    let Some(HostEvent::PairRequest { id, .. }) = host.wait_event(Duration::from_secs(5)) else {
+        panic!("the host is asked");
+    };
+    host.answer(id, false, false);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut ended = None;
+    while ended.is_none() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
+        ended = comparison.ended();
+    }
+    assert!(matches!(ended, Some(Error::Declined)), "{ended:?}");
+}
+
+#[test]
 fn a_request_meets_pairing_mode_with_the_code() {
     let s = setup("request-mode", false);
     let code = s.host.open_pairing();
