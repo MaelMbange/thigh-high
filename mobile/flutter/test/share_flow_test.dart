@@ -188,6 +188,20 @@ void main() {
       await waitFor(() => share.paired.length == 2, what: 'paired list');
       expect(share.notice?.text, 'Associé à Galaxy');
 
+      // Accepted here, then the requester gives up.
+      final gaveUp = ShareJob.pair(
+        dir: dir('ipad').path,
+        addrs: ['127.0.0.1:$port'],
+        name: 'iPad',
+      );
+      await waitFor(() => share.pairAsk, what: 'pairAsk3');
+      share.answerPair(true);
+      gaveUp.cancel();
+      await waitFor(
+        () => share.notice?.text == "iPad n'a pas confirmé l'association.",
+        what: 'not confirmed ${share.notice?.text}',
+      );
+
       // Declined, with the sender's error kind.
       final again = ShareJob.send(
         dir: '${root.path}/pc-data',

@@ -1705,13 +1705,15 @@ class DevicesScreen extends StatelessWidget {
               minimumSize: Size.zero,
               color: p.primary.withValues(alpha: 0.25),
               borderRadius: BorderRadius.circular(20),
-              onPressed: () => pairWith(context, d),
-              child: const Text(
+              disabledColor: p.primary.withValues(alpha: 0.1),
+              // Pairing is off with "Recevoir" off, as "Afficher mon code".
+              onPressed: s.receive ? () => pairWith(context, d) : null,
+              child: Text(
                 'Associer',
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
-                  color: Colors.white,
+                  color: s.receive ? Colors.white : Shade.info,
                 ),
               ),
             ),

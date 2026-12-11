@@ -74,6 +74,9 @@ class PairAsk {
   final ShareEvent event;
   final DateTime deadline;
 
+  /// This owner touched Associer: waiting for the other one.
+  bool accepted = false;
+
   BigInt get id => event.id;
   String get from => event.device?.name ?? '';
   String get os => event.device?.os ?? 'pc';
@@ -465,7 +468,18 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
         if (current?.id == e.id && current?.stage == IncomingStage.prompt) {
           incoming = null;
         }
-        if (pairAsk?.id == e.id) pairAsk = null;
+        final ask = pairAsk;
+        if (ask?.id == e.id) {
+          pairAsk = null;
+          if (ask!.accepted) {
+            showNotice(
+              ShareNotice(
+                "${ask.from} n'a pas confirmé l'association.",
+                lead: NoticeLead.error,
+              ),
+            );
+          }
+        }
       case ShareEventKind.progress:
         if (current?.id == e.id) {
           current!.stage = IncomingStage.receiving;
@@ -604,6 +618,7 @@ class ShareState extends ChangeNotifier with WidgetsBindingObserver {
     final ask = pairAsk;
     if (ask == null) return;
     _host?.answer(id: ask.id, accept: accept, always: false);
+    ask.accepted = accept;
     if (!accept) pairAsk = null;
     notifyListeners();
   }
