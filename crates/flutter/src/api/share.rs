@@ -690,15 +690,30 @@ fn job_thread(
         job.set(|s| s.phase = JobPhase::Connecting);
         match share::connect_any(dir, addrs, name, Os::Ios, intent)? {
             Connected::Ready(link) => break link,
-            Connected::Compare(comparison) => {
+            Connected::Compare(mut comparison) => {
                 *job.closer.lock().unwrap() = comparison.closer().ok();
                 let code = comparison.code().to_string();
                 job.set(|s| {
                     s.phase = JobPhase::Compare;
                     s.compare_code = Some(code);
                 });
-                if wait_code(&codes, job).is_none() {
-                    return Err(Error::Cancelled);
+                // Waits for Confirmer, and says at once if the other owner
+                // refused or left meanwhile.
+                loop {
+                    if job.cancelled.load(Ordering::Relaxed) {
+                        return Err(Error::Cancelled);
+                    }
+                    match codes.recv_timeout(Duration::from_millis(300)) {
+                        Ok(Some(_)) => break,
+                        Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                            return Err(Error::Cancelled);
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            if let Some(err) = comparison.ended() {
+                                return Err(err);
+                            }
+                        }
+                    }
                 }
                 job.set(|s| s.phase = JobPhase::Confirmed);
                 break comparison.confirm()?;
@@ -998,7 +1013,7 @@ mod tests {
         let job = ShareJob::pair(tx2.to_string_lossy().into(), vec![addr], "iPad".into());
         wait_job(&job, |s| s.phase == JobPhase::Compare);
         let ask = wait_event(&host, |e| e.kind == ShareEventKind::PairRequest);
-        job.confirm_pair();
+        // Refused before this side confirms: known at once.
         host.answer(ask.id, false, false);
         let s = wait_job(&job, |s| s.phase == JobPhase::Failed);
         assert_eq!(s.error_kind.as_deref(), Some("declined"));

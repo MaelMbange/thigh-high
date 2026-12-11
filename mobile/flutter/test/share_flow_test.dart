@@ -156,12 +156,11 @@ void main() {
       );
       await waitFor(() => share.pairAsk, what: 'pairAsk');
       expect(share.pairAsk!.code, refusedAsk.status().compareCode);
-      // The requester only learns the answer after its own Confirmer.
+      // Refused before the requester confirms: it learns it at once.
       await waitFor(
         () => refusedAsk.status().phase == JobPhase.compare,
         what: 'compare1',
       );
-      refusedAsk.confirmPair();
       share.answerPair(false);
       final no = await waitFor(
         () => refusedAsk.status().phase == JobPhase.failed
