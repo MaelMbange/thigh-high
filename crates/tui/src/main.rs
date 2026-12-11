@@ -4,6 +4,7 @@ mod download;
 mod genre;
 mod library;
 mod player;
+mod share;
 mod tools;
 mod ui;
 mod visualizer;
