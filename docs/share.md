@@ -1,6 +1,6 @@
 # Sharing tracks between devices ("Partager")
 
-Status: **spec v1.3, 2026-12-10** (v1.3 = Mael's feedback after testing, 21:49) (core implemented in `crates/cast/src/share`) — the reference every app implements against
+Status: **spec v1.3b, 2026-12-11** (v1.3 = Mael's feedback after testing, 21:49) (core implemented in `crates/cast/src/share`) — the reference every app implements against
 (terminal app, Android, iOS/Flutter). A change to anything here goes through
 the thread that owns this spec first; an app that has to deviate says so
 there instead of improvising.
@@ -18,8 +18,11 @@ Nobody can push a file onto a device without its owner's consent:
    6-digit code shown on the other one (same SPAKE2 scheme as the broadcast).
 2. Pairing a new device needs its owner's action: either they open
    **pairing mode** by hand (closes after 2 minutes or once paired), or
-   they **accept a pairing request** sent from the other device; in both
-   cases a 6-digit code is then typed on the requesting device.
+   they **accept a pairing request** sent from the other device. With
+   pairing mode, the code it shows is typed on the other device; with a
+   request (v1.3b, Mael 2026-12-11), both screens show the same 6-digit
+   code and both owners confirm it matches, nothing is typed (like
+   Bluetooth numeric comparison).
 3. Every transfer is **accepted by the receiver** on screen, unless its owner
    ticked "Accepter automatiquement" for that paired device.
 
@@ -112,12 +115,25 @@ The host asks for the code if it doesn't know the client's fingerprint *or*
 the client says `knows_you = false` (one side forgot the other): the pairing
 is redone and both sides store again. If the host isn't in pairing mode it
 answers `Rejected(NotPaired)` instead of `NeedCode` — except for
-`intent = Pair` (v1.3): the host then asks its owner ("<Nom> veut
-s'associer", 60 s, one request at a time, else `Busy`); accepted, it opens
-pairing mode with a new code, shows it, and answers `NeedCode`; refused or
-unanswered: `Rejected(Declined)` / `Rejected(Timeout)`. A Pair connection
-ends after `Welcome`. For an already paired device, `Pair` gets `Welcome`
-at once.
+`intent = Pair` (v1.3b): code comparison, nothing typed —
+
+```
+host  → client PairCommit(sha256(Nh))
+client → host  PairNonce(Nc)
+host  → client PairReveal(Nh)          client checks it against the commit
+both:  code = HMAC-SHA256(TLS exporter, "thigh-high share comparison v1" ‖ Nc ‖ Nh)
+       → first 4 bytes mod 10^6, 6 digits
+host shows "<Nom> veut s'associer" + code, [Refuser] [Associer] (60 s, one
+request at a time, else Busy); client shows "Vérifie que <host> affiche ce
+code" + code, [Annuler] [Confirmer] → sends PairOk
+host  → client Welcome once both owners confirmed (both store each other),
+               else Rejected(Declined) / Rejected(Timeout)
+```
+
+The commitment stops a device in the middle from grinding its keys until
+both codes match. If the host happens to be in pairing mode, `Pair` gets
+`NeedCode` instead (type the code it shows). A Pair connection ends after
+`Welcome`; an already paired device gets `Welcome` at once.
 
 `Rejected` reasons: `NotPaired`, `WrongCode`, `CodeChanged` (3 wrong codes,
 new code shown), `Protocol` (other version), `Busy` (already in a transfer
@@ -197,8 +213,7 @@ then announce `port()` / `short_id()`. The app polls `poll_event()` /
 | `RelayDownload{id, url}` | run the downloader, `relay_progress(id, %)`, then `relay_done(id, Ok(Track)/Err(msg))` |
 | `RelayFinished{id, error, error_kind}` | result (`failed` carries the downloader's message in `error`) |
 | `Paired(device)` / `PairingClosed` | pairing mode UI |
-| `PairRequest{id, name, os}` | prompt "<Nom> veut s'associer à cet appareil" → `answer(id, accept, _)` |
-| `PairingOpened{code}` | (after an accepted request) show the code screen, as for pairing mode |
+| `PairRequest{id, name, os, code}` | prompt "<Nom> veut s'associer à cet appareil" with the code to compare → `answer(id, accept, _)`; then `Paired` or `PromptClosed` |
 
 Other calls: `open_pairing() -> code`, `pairing() -> (code, time left)`
 (the code changes after 3 wrong ones), `close_pairing()`, `devices()`,
@@ -207,7 +222,9 @@ Other calls: `open_pairing() -> code`, `pairing() -> (code, time left)`
 `cancel(id)`, `stop()`.
 
 Sender: `share::connect_any(dir, addrs, name, os, Intent::Send|Relay|Pair)` →
-`Connected::Ready(Link)` or `Connected::NeedsCode(Pending)` → `pending.pair(code)`.
+`Connected::Ready(Link)`, `Connected::NeedsCode(Pending)` → `pending.pair(code)`,
+or (Pair) `Connected::Compare(Comparison)` → show `comparison.code()`,
+then `comparison.confirm()` (waits for the other owner) or `closer()`.
 Then `link.send(playlist, &[Track], progress, cancelled) -> Report` or
 `link.relay(url, library, known, status, progress, cancelled) -> Report`.
 Blocking: run on a worker thread; `closer()` (a `share::Closer`) stops it
@@ -252,14 +269,16 @@ Every app gets the same five pieces; each follows its own current look
    "Mes appareils" (paired: per-device "Accepter automatiquement",
    "Appareil par défaut", "Oublier"); "À proximité" (visible unpaired
    devices). "Associer" on a nearby device offers two ways: **"Envoyer
-   une demande"** (the other owner gets "<Nom> veut s'associer"
-   [Refuser] [Accepter]; accepted, it shows a code that you type here)
-   or **"J'ai un code"** (the other device already shows its code in
+   une demande"** (both screens show the same code: here "Vérifie que
+   <Nom> affiche ce code" [Annuler] [Confirmer]; there the request with
+   the code, [Refuser] [Associer]; paired once both confirmed) or **"J'ai
+   un code"** (the other device already shows its code in
    pairing mode; type it). And "Afficher mon code" opens pairing mode on
    this device (the former "Associer un appareil" button).
 6. **Demande d'association** — on the receiving side of a request:
-   "<Nom> (Android/iPhone/PC) veut s'associer à cet appareil", 60 s,
-   [Refuser] [Accepter] → code screen.
+   "<Nom> (Android/iPhone/PC) veut s'associer à cet appareil", the big
+   6-digit code, "Vérifie que le même code s'affiche sur <Nom>", 60 s,
+   [Refuser] [Associer]. No separate code screen.
 7. **Envoi rapide** (v1.3, Android and iOS) — see below.
 
 iOS also wires its two "bientôt" places: "Synchroniser avec le PC" becomes

@@ -170,6 +170,11 @@ pub enum Message {
     RelayRequest {
         url: String,
     },
+    /// Pairing by request: the client's nonce, sent after the host's
+    /// commitment, so neither side can steer the comparison code.
+    PairNonce([u8; 32]),
+    /// Pairing by request: its owner saw the same code on both screens.
+    PairOk,
 
     // Host → client.
     Welcome {
@@ -183,6 +188,10 @@ pub enum Message {
     },
     Rejected(Reject),
     RelayStatus(RelayState),
+    /// Pairing by request: SHA-256 of the host's nonce.
+    PairCommit([u8; 32]),
+    /// Pairing by request: the host's nonce, checked against the commit.
+    PairReveal([u8; 32]),
 
     // Sender → receiver (the client, or the host sending a relayed track).
     Offer {
@@ -221,11 +230,15 @@ impl Message {
             Message::Pair(_) => 2,
             Message::Confirm(_) => 3,
             Message::RelayRequest { .. } => 4,
+            Message::PairNonce(_) => 5,
+            Message::PairOk => 6,
             Message::Welcome { .. } => 10,
             Message::NeedCode => 11,
             Message::PairReply { .. } => 12,
             Message::Rejected(_) => 13,
             Message::RelayStatus(_) => 14,
+            Message::PairCommit(_) => 15,
+            Message::PairReveal(_) => 16,
             Message::Offer { .. } => 20,
             Message::Chunk { .. } => 21,
             Message::FileEnd { .. } => 22,
@@ -257,13 +270,16 @@ impl Message {
                 o.u8(*knows_you as u8);
             }
             Message::Pair(spake) => o.bytes(spake),
-            Message::Confirm(mac) => o.0.extend_from_slice(mac),
+            Message::Confirm(mac)
+            | Message::PairNonce(mac)
+            | Message::PairCommit(mac)
+            | Message::PairReveal(mac) => o.0.extend_from_slice(mac),
             Message::RelayRequest { url } => o.str(url),
             Message::Welcome { name, os } => {
                 o.str(name);
                 o.u8(os.byte());
             }
-            Message::NeedCode | Message::Done | Message::Cancel => {}
+            Message::NeedCode | Message::Done | Message::Cancel | Message::PairOk => {}
             Message::PairReply { spake, confirm } => {
                 o.bytes(spake);
                 o.0.extend_from_slice(confirm);
@@ -345,6 +361,8 @@ impl Message {
             2 => Message::Pair(i.bytes()?),
             3 => Message::Confirm(i.arr32()?),
             4 => Message::RelayRequest { url: i.str()? },
+            5 => Message::PairNonce(i.arr32()?),
+            6 => Message::PairOk,
             10 => Message::Welcome {
                 name: i.str()?,
                 os: Os::from_byte(i.u8()?),
@@ -355,6 +373,8 @@ impl Message {
                 confirm: i.arr32()?,
             },
             13 => Message::Rejected(Reject::from_byte(i.u8()?)),
+            15 => Message::PairCommit(i.arr32()?),
+            16 => Message::PairReveal(i.arr32()?),
             14 => Message::RelayStatus(match i.u8()? {
                 1 => RelayState::Waiting,
                 2 => RelayState::Downloading {
@@ -502,6 +522,10 @@ mod tests {
             },
             Message::Stored { index: 1, ok: true },
             Message::Cancel,
+            Message::PairNonce([1; 32]),
+            Message::PairOk,
+            Message::PairCommit([2; 32]),
+            Message::PairReveal([3; 32]),
         ];
         for message in messages {
             let bytes = message.encode();
