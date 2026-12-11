@@ -80,16 +80,14 @@ pub enum HostEvent {
     Paired(Device),
     /// Pairing mode ended without a device.
     PairingClosed,
-    /// An unpaired device asks to pair: show the prompt, then
-    /// [`Host::answer`] (`always` is ignored). Accepted, pairing mode opens
-    /// and [`HostEvent::PairingOpened`] follows with the code to show.
+    /// An unpaired device asks to pair. Show "<name> veut s'associer",
+    /// with `code`, which the other device shows too: the owner checks
+    /// both are the same, then [`Host::answer`] (`always` is ignored).
+    /// Paired once both owners confirmed ([`HostEvent::Paired`]).
     PairRequest {
         id: u64,
         name: String,
         os: Os,
-    },
-    /// Pairing mode opened after an accepted [`HostEvent::PairRequest`].
-    PairingOpened {
         code: String,
     },
     Offer(Offer),
@@ -445,7 +443,11 @@ fn serve(shared: &Shared, stream: TcpStream) -> io::Result<()> {
     let device = match shared.devices.get(&fingerprint) {
         Some(_) if knows_you => shared.devices.remember(&fingerprint, &name, os)?,
         _ => {
-            if !shared.pairing_open() {
+            if shared.pairing_open() {
+                if !pair(shared, &mut tls)? {
+                    return Ok(());
+                }
+            } else {
                 if intent != Intent::Pair {
                     return reject(&mut tls, Reject::NotPaired);
                 }
@@ -455,9 +457,6 @@ fn serve(shared: &Shared, stream: TcpStream) -> io::Result<()> {
                     Consent::Timeout => return reject(&mut tls, Reject::Timeout),
                     Consent::Gone => return Ok(()),
                 }
-            }
-            if !pair(shared, &mut tls)? {
-                return Ok(());
             }
             let device = shared.devices.remember(&fingerprint, &name, os)?;
             *shared.pairing.lock().unwrap() = None;
@@ -584,8 +583,9 @@ fn expect_answer(shared: &Shared, id: u64) -> Receiver<(bool, bool)> {
 
 /// Waits for the owner's answer; `alive` is called every half second and
 /// returns false once the other side is gone.
-/// Asks the owner whether this unpaired device may pair; once accepted,
-/// pairing mode is open (with a new code) for the code exchange.
+/// Pairing by request, without typing a code: both sides show the same
+/// 6-digit code (commit, nonce, reveal, then derived from the TLS session),
+/// and both owners confirm. `Yes` once both did.
 fn pair_request(shared: &Shared, tls: &mut Tls, name: &str, os: Os) -> io::Result<Consent> {
     if shared
         .busy
@@ -595,19 +595,69 @@ fn pair_request(shared: &Shared, tls: &mut Tls, name: &str, os: Os) -> io::Resul
         reject(tls, Reject::Busy)?;
         return Ok(Consent::Gone);
     }
+    let result = compare_codes(shared, tls, name, os);
+    shared.busy.store(false, Ordering::Release);
+    result
+}
+
+fn compare_codes(shared: &Shared, tls: &mut Tls, name: &str, os: Os) -> io::Result<Consent> {
+    let ours = pairing::random::<32>();
+    wire::write(tls, &Message::PairCommit(super::sha256(&ours)))?;
+    let Message::PairNonce(theirs) = wire::read(tls)? else {
+        reject(tls, Reject::Protocol)?;
+        return Ok(Consent::Gone);
+    };
+    wire::write(tls, &Message::PairReveal(ours))?;
+    let exported: [u8; 32] = tls
+        .conn
+        .export_keying_material([0u8; 32], pairing::EXPORTER_LABEL, None)
+        .map_err(io::Error::other)?;
+    let code = super::comparison_code(&exported, &theirs, &ours);
+
     let id = shared.next_id.fetch_add(1, Ordering::Relaxed);
     let answer = expect_answer(shared, id);
     shared.emit(HostEvent::PairRequest {
         id,
         name: name.to_string(),
         os,
+        code,
     });
-    let sock = tls.sock.try_clone()?;
-    let result = consent(shared, id, None, answer, &mut || still_there(&sock));
-    shared.busy.store(false, Ordering::Release);
-    if matches!(result, Consent::Yes) {
-        let code = shared.open_pairing();
-        shared.emit(HostEvent::PairingOpened { code });
+    tls.sock.set_read_timeout(Some(HANDSHAKE_TIMEOUT))?;
+    let deadline = Instant::now() + CONSENT_TIMEOUT;
+    let (mut owner, mut other) = (false, false);
+    let result = loop {
+        if owner && other {
+            break Consent::Yes;
+        }
+        if !owner {
+            match answer.recv_timeout(Duration::from_millis(300)) {
+                Ok((true, _)) => {
+                    owner = true;
+                    continue;
+                }
+                Ok((false, _)) | Err(RecvTimeoutError::Disconnected) => break Consent::No,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        } else {
+            thread::sleep(Duration::from_millis(100));
+        }
+        if shared.stopped.load(Ordering::Relaxed) {
+            break Consent::No;
+        }
+        if Instant::now() >= deadline {
+            break Consent::Timeout;
+        }
+        if !other && !still_there(&tls.sock) {
+            // Something came in: the other owner confirmed, or left.
+            match wire::read(tls) {
+                Ok(Message::PairOk) => other = true,
+                _ => break Consent::Gone,
+            }
+        }
+    };
+    shared.answers.lock().unwrap().remove(&id);
+    if matches!(result, Consent::Timeout | Consent::Gone) {
+        shared.emit(HostEvent::PromptClosed { id });
     }
     Ok(result)
 }

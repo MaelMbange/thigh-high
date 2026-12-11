@@ -129,7 +129,7 @@ fn answer_all(host: Arc<Host>, accept: bool) -> thread::JoinHandle<Vec<HostEvent
 fn ready(s: &Setup, intent: Intent) -> Link {
     match connect(s, intent).unwrap() {
         Connected::Ready(link) => link,
-        Connected::NeedsCode(_) => panic!("paired devices need no code"),
+        _ => panic!("paired devices need no code"),
     }
 }
 
@@ -319,31 +319,31 @@ fn relays_a_download() {
     assert!(s.host.devices()[0].auto_accept);
 }
 
-/// Pairs through a request: no pairing mode opened beforehand.
+/// Pairs through a request: no pairing mode, both screens compare codes.
 fn request(s: &Setup, accept: bool) -> Result<Link, Error> {
     let host = s.host.clone();
-    let codes = thread::spawn(move || {
+    let shown = thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
-            match host.wait_event(Duration::from_millis(100)) {
-                Some(HostEvent::PairRequest { id, name, os }) => {
-                    assert_eq!((name.as_str(), os), ("Pixel de test", Os::Android));
-                    host.answer(id, accept, false);
-                    if !accept {
-                        return None;
-                    }
-                }
-                Some(HostEvent::PairingOpened { code }) => return Some(code),
-                _ => {}
+            if let Some(HostEvent::PairRequest { id, name, os, code }) =
+                host.wait_event(Duration::from_millis(100))
+            {
+                assert_eq!((name.as_str(), os), ("Pixel de test", Os::Android));
+                host.answer(id, accept, false);
+                return Some(code);
             }
         }
         None
     });
-    let connected = connect(s, Intent::Pair);
-    let code = codes.join().unwrap();
-    match connected? {
-        Connected::NeedsCode(pending) => pending.pair(&code.expect("a code is shown")),
+    match connect(s, Intent::Pair)? {
+        Connected::Compare(comparison) => {
+            let code = comparison.code().to_string();
+            let result = comparison.confirm();
+            assert_eq!(shown.join().unwrap(), Some(code), "both show the same code");
+            result
+        }
         Connected::Ready(link) => Ok(link),
+        Connected::NeedsCode(_) => panic!("no code to type when asking"),
     }
 }
 
@@ -356,8 +356,27 @@ fn pairs_by_request() {
     assert_eq!(link.peer().name, "PC de test");
     link.close();
     assert_eq!(s.host.devices().len(), 1);
+    assert_eq!(super::devices(&s.client_dir).len(), 1);
     // Already paired: nothing to ask.
     assert!(matches!(connect(&s, Intent::Pair), Ok(Connected::Ready(_))));
+}
+
+#[test]
+fn a_request_meets_pairing_mode_with_the_code() {
+    let s = setup("request-mode", false);
+    let code = s.host.open_pairing();
+    let Connected::NeedsCode(pending) = connect(&s, Intent::Pair).unwrap() else {
+        panic!("pairing mode asks for its code");
+    };
+    pending.pair(&code).unwrap().close();
+}
+
+#[test]
+fn comparison_codes_differ_per_session() {
+    let a = super::comparison_code(&[1; 32], &[2; 32], &[3; 32]);
+    let b = super::comparison_code(&[9; 32], &[2; 32], &[3; 32]);
+    assert_eq!(a.len(), 6);
+    assert_ne!(a, b);
 }
 
 #[test]
