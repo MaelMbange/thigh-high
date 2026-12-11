@@ -45,10 +45,14 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.outlined.Pin
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -104,7 +108,10 @@ import io.github.maelmbange.thighhigh.R
 import io.github.maelmbange.thighhigh.library.Track
 import io.github.maelmbange.thighhigh.share.Incoming
 import io.github.maelmbange.thighhigh.share.NearbyDevice
+import io.github.maelmbange.thighhigh.share.PairRequest
+import io.github.maelmbange.thighhigh.share.PairUi
 import io.github.maelmbange.thighhigh.share.PairingUi
+import io.github.maelmbange.thighhigh.share.ShareSnack
 import io.github.maelmbange.thighhigh.share.ReceiveUi
 import io.github.maelmbange.thighhigh.share.RelayPrompt
 import io.github.maelmbange.thighhigh.share.SendRequest
@@ -114,7 +121,8 @@ import io.github.maelmbange.thighhigh.share.formatSize
 import kotlinx.coroutines.delay
 
 // Screens of "Partager" (docs/share.md), drawn as on the mockups of the
-// Design canvas, section 13 "Partage" and "Partage – sélection multiple".
+// Design canvas, section 13 "Partage", "Partage – sélection multiple"
+// and 14 "Partage v1.3".
 
 // ------------------------------------------------------------ Selection
 
@@ -167,6 +175,14 @@ class TrackSelection {
 }
 
 val LocalTrackSelection = staticCompositionLocalOf<TrackSelection?> { null }
+
+/**
+ * Envoi rapide (v1.3): a track row swiped to the right goes to the default
+ * device. [label]: that device's name, shown in the gap (null: none yet).
+ */
+class SwipeSend(val label: String?, val send: (Track) -> Unit)
+
+val LocalSwipeSend = androidx.compose.runtime.compositionLocalOf<SwipeSend?> { null }
 
 /** The selection's top bar: ✕, "N sélectionnés" (and the playlist), "Tout sélectionner". */
 @Composable
@@ -359,8 +375,20 @@ private fun SendHeader(request: SendRequest) {
     HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = primary.copy(alpha = 0.18f))
 }
 
+/** "★ Par défaut", on the default device. */
 @Composable
-private fun DeviceChoice(name: String, os: String, auto: Boolean, pairing: Boolean, onClick: () -> Unit) {
+private fun DefaultBadge() {
+    Row(
+        Modifier.clip(appShape(8.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Star, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.share_default_badge), Modifier.padding(start = 3.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun DeviceChoice(name: String, os: String, isDefault: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = appShape(20.dp),
@@ -373,20 +401,9 @@ private fun DeviceChoice(name: String, os: String, auto: Boolean, pairing: Boole
                 Text(name, color = TextColors.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(osName(os), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
-                    if (auto) {
+                    if (isDefault) {
                         Spacer(Modifier.width(8.dp))
-                        Row(
-                            Modifier.clip(appShape(8.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Default.Check, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text(stringResource(R.string.share_auto_badge), Modifier.padding(start = 3.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    if (pairing) {
-                        Text(" · ", color = TextColors.info, style = MaterialTheme.typography.bodySmall)
-                        Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = TextColors.info)
-                        Text(" " + stringResource(R.string.share_code_to_type), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                        DefaultBadge()
                     }
                 }
             }
@@ -396,27 +413,25 @@ private fun DeviceChoice(name: String, os: String, auto: Boolean, pairing: Boole
 }
 
 /**
- * Sending, from the device list to the result: "Envoyer vers…", the code
- * of a device in pairing mode, then the transfer.
+ * Sending, from the device list to the result: "Envoyer vers…" (paired
+ * devices only, v1.3), then the transfer.
  */
 @Composable
 fun SendSheet(
     ui: SendUi,
-    nearby: List<NearbyDevice>,
-    paired: List<ShareDevice>,
+    devices: List<NearbyDevice>,
+    defaultId: String?,
     onPick: (NearbyDevice) -> Unit,
-    onSubmitCode: (String) -> Unit,
-    onBackToPicker: () -> Unit,
+    onOpenDevices: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ShareSheet(onDismiss) {
         when (ui) {
-            is SendUi.Picking -> Picker(ui, nearby, paired, onPick)
+            is SendUi.Picking -> Picker(ui, devices, defaultId, onPick, onOpenDevices)
             is SendUi.Connecting -> Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator()
                 Text(stringResource(R.string.share_connecting, ui.device.name), Modifier.padding(top = 16.dp), color = TextColors.info)
             }
-            is SendUi.AskingCode -> CodeEntry(ui, onSubmitCode, onBackToPicker)
             is SendUi.Sending -> Sending(ui, onDismiss)
             is SendUi.Sent -> Sent(ui, onDismiss)
         }
@@ -424,56 +439,60 @@ fun SendSheet(
 }
 
 @Composable
-private fun Picker(ui: SendUi.Picking, nearby: List<NearbyDevice>, paired: List<ShareDevice>, onPick: (NearbyDevice) -> Unit) {
+private fun Picker(ui: SendUi.Picking, devices: List<NearbyDevice>, defaultId: String?, onPick: (NearbyDevice) -> Unit, onOpenDevices: () -> Unit) {
     SendHeader(ui.request)
-    val pairedById = paired.associateBy { it.shortId }
-    val mine = nearby.filter { it.id in pairedById }
-    val others = nearby.filter { it.id !in pairedById && it.pairing }
     Column(Modifier.padding(horizontal = 16.dp).heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
         ui.error?.let {
             Text(it, Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 14.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
-        if (mine.isNotEmpty()) {
-            SectionLabel(stringResource(R.string.share_my_devices))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                mine.forEach { d -> DeviceChoice(d.name, d.os, auto = false, pairing = false) { onPick(d) } }
+        if (ui.fromSwipe) {
+            Row(Modifier.padding(top = 14.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Info, null, Modifier.size(14.dp), tint = TextColors.info)
+                Text(stringResource(R.string.share_swipe_default_hint), Modifier.padding(start = 6.dp), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (others.isNotEmpty()) {
-            SectionLabel(stringResource(R.string.share_pair_new))
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                others.forEach { d -> DeviceChoice(d.name, d.os, auto = false, pairing = true) { onPick(d) } }
-            }
-        }
-        if (mine.isEmpty() && others.isEmpty()) {
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        SectionLabel(stringResource(R.string.share_my_devices))
+        if (devices.isEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Text(stringResource(R.string.share_searching), Modifier.padding(start = 12.dp), color = TextColors.info, style = MaterialTheme.typography.bodyMedium)
             }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                devices.forEach { d -> DeviceChoice(d.name, d.os, isDefault = !ui.fromSwipe && d.id == defaultId) { onPick(d) } }
+            }
         }
-        Row(
-            Modifier.padding(top = 14.dp).fillMaxWidth().clip(appShape(16.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, appShape(16.dp)).padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // No pairing here (v1.3): it's on Appareils.
+        Surface(
+            onClick = onOpenDevices,
+            shape = appShape(16.dp),
+            color = Color.Transparent,
+            modifier = Modifier.padding(top = 14.dp).fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, appShape(16.dp)),
         ) {
-            IconTile(Icons.Default.Lock, size = 32)
-            Text(stringResource(R.string.share_not_listed), Modifier.padding(start = 12.dp), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Icons.Default.Add, size = 32)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(stringResource(R.string.share_pair_device_row), color = TextColors.title, style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.share_pair_device_row_sub), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextColors.info)
+            }
         }
     }
 }
 
 /** Six boxes for the code shown on the other device; a hidden field takes the digits. */
 @Composable
-private fun CodeEntry(ui: SendUi.AskingCode, onSubmit: (String) -> Unit, onCancel: () -> Unit) {
-    var code by rememberSaveable(ui.error) { mutableStateOf("") }
+private fun CodeEntry(deviceName: String, error: String?, onSubmit: (String) -> Unit, onCancel: () -> Unit) {
+    var code by rememberSaveable(error) { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     Column(Modifier.padding(horizontal = 16.dp)) {
         ShareCard(padding = 20.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconTile(Icons.Default.Lock, size = 44)
                 Column(Modifier.padding(start = 14.dp)) {
-                    Text(ui.device.name, color = TextColors.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(R.string.share_code_type, ui.device.name), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                    Text(deviceName, color = TextColors.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.share_code_type, deviceName), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
                 }
             }
             Box(Modifier.padding(top = 20.dp).fillMaxWidth()) {
@@ -498,7 +517,7 @@ private fun CodeEntry(ui: SendUi.AskingCode, onSubmit: (String) -> Unit, onCance
                     }
                 }
             }
-            ui.error?.let { Text(it, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            error?.let { Text(it, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Lock, null, Modifier.size(13.dp), tint = TextColors.info)
                 Text(stringResource(R.string.share_code_once), Modifier.padding(start = 6.dp), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
@@ -852,36 +871,83 @@ private fun SettingsCard(padding: Dp = 16.dp, content: @Composable ColumnScope.(
 }
 
 @Composable
-private fun PairedRow(device: ShareDevice, last: Boolean, onAuto: (Boolean) -> Unit, onForget: () -> Unit) {
+private fun PairedRow(device: ShareDevice, isDefault: Boolean, last: Boolean, onAuto: (Boolean) -> Unit, onDefault: () -> Unit, onForget: () -> Unit) {
     Column(Modifier.padding(horizontal = 4.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
             IconTile(osIcon(device.os), size = 40)
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(device.name, color = TextColors.title, style = MaterialTheme.typography.bodyLarge)
-                Text(osName(device.os), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(osName(device.os), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                    if (isDefault) {
+                        Spacer(Modifier.width(8.dp))
+                        DefaultBadge()
+                    }
+                }
             }
             IconButton(onClick = onForget) { Icon(Icons.Default.Delete, stringResource(R.string.share_forget, device.name), tint = TextColors.info) }
         }
         Row(
-            Modifier.fillMaxWidth().clickable { onAuto(!device.autoAccept) }.padding(start = 52.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().clickable { onAuto(!device.autoAccept) }.padding(start = 52.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(stringResource(R.string.share_auto_accept), Modifier.weight(1f), color = TextColors.title, style = MaterialTheme.typography.bodyMedium)
             Switch(checked = device.autoAccept, onCheckedChange = onAuto, colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary))
         }
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onDefault).padding(start = 52.dp, bottom = 6.dp).height(44.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.share_default_device), Modifier.weight(1f), color = TextColors.title, style = MaterialTheme.typography.bodyMedium)
+            Icon(
+                if (isDefault) Icons.Default.Star else Icons.Default.StarBorder,
+                null,
+                Modifier.padding(end = 14.dp),
+                tint = if (isDefault) MaterialTheme.colorScheme.primary else TextColors.info,
+            )
+        }
         if (!last) HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
-/** Paramètres › Appareils: receiving on or off, pairing mode, the paired devices. */
+@Composable
+private fun NearbyRow(device: NearbyDevice, last: Boolean, enabled: Boolean, onPair: () -> Unit) {
+    Column(Modifier.padding(horizontal = 4.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(osIcon(device.os), size = 40)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(device.name, color = TextColors.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(osName(device.os), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                    if (device.pairing) {
+                        Text(" · ", color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                        Icon(Icons.Default.Lock, null, Modifier.size(12.dp), tint = TextColors.info)
+                        Text(" " + stringResource(R.string.share_shows_code), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            FilledTonalButton(onClick = onPair, enabled = enabled, modifier = Modifier.testTag("sharePair:${device.key}")) { Text(stringResource(R.string.share_pair_button)) }
+        }
+        if (!last) HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/**
+ * Paramètres › Appareils, the one place for pairing (v1.3): receiving on or
+ * off, "Afficher mon code", the paired devices, the nearby ones to pair.
+ */
 @Composable
 fun DevicesPage(
     receiving: Boolean,
     devices: List<ShareDevice>,
+    nearby: List<NearbyDevice>,
+    defaultId: String?,
     onReceiving: (Boolean) -> Unit,
-    onPair: () -> Unit,
+    onShowCode: () -> Unit,
     onAutoAccept: (ShareDevice, Boolean) -> Unit,
+    onDefault: (ShareDevice) -> Unit,
     onForget: (ShareDevice) -> Unit,
+    onPair: (NearbyDevice) -> Unit,
     onBack: () -> Unit,
 ) {
     val background = MaterialTheme.colorScheme.background
@@ -920,21 +986,201 @@ fun DevicesPage(
                         )
                     }
                 }
-                Text(stringResource(R.string.share_receive_when), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = TextColors.info)
-                Button(onClick = onPair, enabled = receiving, modifier = Modifier.padding(top = 16.dp).fillMaxWidth().height(48.dp).testTag("sharePair")) {
-                    Icon(Icons.Default.Add, null, Modifier.size(20.dp))
-                    Text(stringResource(R.string.share_pair_title), Modifier.padding(start = 8.dp))
+                OutlinedButton(onClick = onShowCode, enabled = receiving, modifier = Modifier.padding(top = 14.dp).fillMaxWidth().height(48.dp).testTag("shareShowCode")) {
+                    Icon(Icons.Default.Lock, null, Modifier.size(18.dp))
+                    Text(stringResource(R.string.share_show_my_code), Modifier.padding(start = 8.dp))
                 }
             }
-            Group(stringResource(R.string.share_paired_count, devices.size))
+            Group(stringResource(R.string.share_my_devices) + " · " + devices.size)
             SettingsCard(padding = 12.dp) {
                 if (devices.isEmpty()) {
                     Text(stringResource(R.string.share_no_paired), Modifier.padding(8.dp), style = MaterialTheme.typography.bodyMedium, color = TextColors.info)
                 }
                 devices.forEachIndexed { i, d ->
-                    PairedRow(d, last = i == devices.lastIndex, onAuto = { onAutoAccept(d, it) }, onForget = { onForget(d) })
+                    PairedRow(
+                        d,
+                        isDefault = d.shortId == defaultId,
+                        last = i == devices.lastIndex,
+                        onAuto = { onAutoAccept(d, it) },
+                        onDefault = { onDefault(d) },
+                        onForget = { onForget(d) },
+                    )
                 }
             }
+            val paired = devices.mapTo(HashSet()) { it.shortId }
+            val others = nearby.filter { it.id !in paired && it.compatible }
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.share_nearby), Modifier.weight(1f), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+            }
+            SettingsCard(padding = 12.dp) {
+                if (others.isEmpty()) {
+                    Text(stringResource(R.string.share_searching), Modifier.padding(8.dp), style = MaterialTheme.typography.bodyMedium, color = TextColors.info)
+                }
+                // Désactivé: no pairing either way (docs/share.md).
+                others.forEachIndexed { i, d -> NearbyRow(d, last = i == others.lastIndex, enabled = receiving) { onPair(d) } }
+            }
+        }
+    }
+}
+
+// ------------------------------------------- Associer (v1.3)
+
+@Composable
+private fun PairWay(icon: ImageVector, title: String, sub: String, filled: Boolean, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = appShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().inkOutline(20.dp, 0.5f)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, filled = filled, size = 44)
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(title, color = TextColors.title, style = MaterialTheme.typography.titleMedium)
+                Text(sub, color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = TextColors.info)
+        }
+    }
+}
+
+/** The 6 digits, big, grouped 3+3 as in PairingDialog. */
+@Composable
+private fun BigCode(code: String) {
+    Box(
+        Modifier.padding(top = 16.dp).fillMaxWidth().clip(appShape(16.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)).padding(vertical = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(code.chunked(3).joinToString(" "), fontSize = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp, color = TextColors.title, maxLines = 1)
+    }
+}
+
+/**
+ * Pairing with a nearby device, this phone asking: the two ways, then the
+ * code to compare (or to type), the wait for the other owner, a refusal.
+ */
+@Composable
+fun PairSheet(
+    ui: PairUi,
+    onRequest: () -> Unit,
+    onHaveCode: () -> Unit,
+    onConfirm: () -> Unit,
+    onSubmitCode: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val device = ui.device
+    ShareSheet(onDismiss) {
+        when (ui) {
+            is PairUi.Ways -> {
+                Row(Modifier.padding(start = 20.dp, end = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(osIcon(device.os), size = 56)
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(stringResource(R.string.share_pair_with, device.name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = TextColors.title)
+                        Text(stringResource(R.string.share_pair_once, osName(device.os)), style = MaterialTheme.typography.bodyMedium, color = TextColors.info)
+                    }
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PairWay(Icons.AutoMirrored.Filled.Send, stringResource(R.string.share_way_request), stringResource(R.string.share_way_request_sub), filled = true, onClick = onRequest)
+                    PairWay(Icons.Outlined.Pin, stringResource(R.string.share_way_code), stringResource(R.string.share_way_code_sub, device.name), filled = false, onClick = onHaveCode)
+                }
+            }
+            is PairUi.Connecting -> Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator()
+                Text(stringResource(R.string.share_connecting, device.name), Modifier.padding(top = 16.dp), color = TextColors.info)
+            }
+            is PairUi.Code -> CodeEntry(device.name, ui.error, onSubmitCode, onDismiss)
+            is PairUi.Compare, is PairUi.Waiting, is PairUi.Failed -> Column(Modifier.padding(horizontal = 16.dp)) {
+                ShareCard(padding = 20.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconTile(osIcon(device.os), size = 44)
+                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                            Text(device.name, color = TextColors.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.share_pair_request_title), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    when (ui) {
+                        is PairUi.Compare -> {
+                            Text(stringResource(R.string.share_compare_check, device.name), Modifier.padding(top = 18.dp), color = TextColors.title, style = MaterialTheme.typography.bodyLarge)
+                            BigCode(ui.code)
+                            Text(stringResource(R.string.share_compare_differs), Modifier.padding(top = 10.dp), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+                            Countdown(secondsUntil(ui.deadline))
+                            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).height(48.dp)) { Text(stringResource(R.string.cast_cancel)) }
+                                Button(onClick = onConfirm, modifier = Modifier.weight(1f).height(48.dp).testTag("sharePairConfirm")) { Text(stringResource(R.string.share_confirm)) }
+                            }
+                        }
+                        is PairUi.Waiting -> {
+                            Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Text(stringResource(R.string.share_waiting_for, device.name), Modifier.padding(start = 12.dp), color = TextColors.title, style = MaterialTheme.typography.bodyLarge)
+                            }
+                            Text(
+                                stringResource(R.string.share_compare_confirmed, ui.code.chunked(3).joinToString(" "), device.name),
+                                Modifier.padding(top = 10.dp), color = TextColors.info, style = MaterialTheme.typography.bodySmall,
+                            )
+                            Countdown(secondsUntil(ui.deadline))
+                            OutlinedButton(onClick = onDismiss, modifier = Modifier.padding(top = 16.dp).fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.cast_cancel)) }
+                        }
+                        is PairUi.Failed -> {
+                            Text(ui.message, Modifier.padding(top = 18.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+                            Button(onClick = onDismiss, modifier = Modifier.padding(top = 20.dp).fillMaxWidth().height(48.dp)) { Text(stringResource(R.string.share_close)) }
+                        }
+                        else -> {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** On this phone: a device asks to pair; one prompt with the code to compare. */
+@Composable
+fun PairRequestDialog(ask: PairRequest, onAnswer: (accept: Boolean) -> Unit) {
+    val seconds = secondsUntil(ask.deadline)
+    ShareDialog(onDismiss = { onAnswer(false) }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(osIcon(ask.os), size = 44)
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(ask.name, color = TextColors.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.share_not_paired_yet, osName(ask.os)), color = TextColors.info, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Text(stringResource(R.string.share_pair_request, ask.name), Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleLarge, color = TextColors.title)
+        BigCode(ask.code)
+        Text(stringResource(R.string.share_pair_request_check, ask.name), Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium, color = TextColors.info)
+        Countdown(seconds)
+        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { onAnswer(false) }, modifier = Modifier.weight(1f).height(48.dp)) { Text(stringResource(R.string.share_decline)) }
+            Button(onClick = { onAnswer(true) }, modifier = Modifier.weight(1f).height(48.dp).testTag("sharePairAccept")) { Text(stringResource(R.string.share_pair_accept)) }
+        }
+    }
+}
+
+// ------------------------------------------- Snackbar (v1.3)
+
+/** The short note above the mini player: sending by swipe, receiving. Never modal. */
+@Composable
+fun ShareSnackbar(snack: ShareSnack, onAction: (ShareSnack.Action) -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.material3.Snackbar(
+        modifier.padding(horizontal = 12.dp).inkOutline(14.dp, 0.6f),
+        shape = appShape(14.dp),
+        action = snack.action?.let { action ->
+            {
+                androidx.compose.material3.TextButton(onClick = { onAction(action) }) {
+                    Text(
+                        stringResource(if (action == ShareSnack.Action.See) R.string.share_see else R.string.cast_cancel),
+                        color = MaterialTheme.colorScheme.inversePrimary,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            when (snack.lead) {
+                ShareSnack.Lead.Spinner -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inversePrimary)
+                ShareSnack.Lead.Check -> Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.inversePrimary)
+                ShareSnack.Lead.Error -> Icon(Icons.Default.Info, null, tint = MaterialTheme.colorScheme.inversePrimary)
+                ShareSnack.Lead.Thumb -> TrackThumb(snack.thumb, size = 32.dp)
+            }
+            Text(snack.text, Modifier.padding(start = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

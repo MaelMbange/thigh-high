@@ -111,6 +111,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -425,9 +426,14 @@ private fun BoxScope.LibraryList(
                 items(tracks, key = { it.id }) { track ->
                     // Rows glide into place when the search or filter changes.
                     Box(Modifier.animateItem()) {
-                    SwipeToReveal(onAction = { onDelete(track) }) {
+                    val selecting = selection?.isOn(SELECTION_ALL) == true
+                    val swipeSend = LocalSwipeSend.current
+                    SwipeToReveal(
+                        onAction = { onDelete(track) },
+                        onSwipeRight = swipeSend?.takeIf { !selecting }?.let { send -> { send.send(track) } },
+                        rightLabel = swipeSend?.label,
+                    ) {
                         // A long press starts selecting (to send tracks); ⋮ opens the actions.
-                        val selecting = selection?.isOn(SELECTION_ALL) == true
                         TrackRow(
                             track,
                             current = track.id == currentId,
@@ -733,6 +739,10 @@ private fun BoxScope.RefreshBanner(fraction: Float, refreshing: Boolean, height:
  * A list row that slides left under the finger to show a delete action behind
  * it. It snaps open past half the action's width (or on a quick swipe) and
  * closes again otherwise, or once the action is used.
+ *
+ * With [onSwipeRight], pulling it to the right past a threshold does that
+ * at once (send to the default device, docs/share.md "Envoi rapide"): the
+ * gap shows the send icon and [rightLabel], and the row springs back.
  */
 @Composable
 fun SwipeToReveal(
@@ -741,10 +751,15 @@ fun SwipeToReveal(
     label: Int = R.string.delete,
     /** Slides the row back once the action is tapped; off when the row goes away at once. */
     closeOnAction: Boolean = true,
+    onSwipeRight: (() -> Unit)? = null,
+    rightLabel: String? = null,
     content: @Composable () -> Unit,
 ) {
     val actionWidth = 96.dp
     val openOffset = -with(LocalDensity.current) { actionWidth.toPx() }
+    val rightMax = with(LocalDensity.current) { 132.dp.toPx() }
+    val rightAt = with(LocalDensity.current) { 96.dp.toPx() }
+    val swipeRight by androidx.compose.runtime.rememberUpdatedState(onSwipeRight)
     var offset by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
@@ -795,6 +810,29 @@ fun SwipeToReveal(
                 }
             }
         }
+        if (offset > 0f) Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .width(with(LocalDensity.current) { offset.toDp() })
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            val revealed = with(LocalDensity.current) { offset.toDp() }
+            val shown = ((revealed - 16.dp) / 48.dp).coerceIn(0f, 1f)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.graphicsLayer { alpha = shown }) {
+                Icon(Icons.AutoMirrored.Filled.Send, null, tint = MaterialTheme.colorScheme.onPrimary)
+                Text(
+                    rightLabel ?: stringResource(R.string.share_swipe_send),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
+            }
+        }
         Box(
             Modifier
                 .offset { IntOffset(offset.roundToInt(), 0) }
@@ -807,18 +845,31 @@ fun SwipeToReveal(
                         val velocity = VelocityTracker()
                         velocity.addPosition(down.uptimeMillis, down.position)
                         var taken = false
+                        // Pulled to the right from a closed row: send (when offered).
+                        var right = false
                         val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
                             if (over < 0f || offset < 0f) {
                                 taken = true
                                 change.consume()
                                 offset = (offset + over).coerceIn(openOffset, 0f)
+                            } else if (swipeRight != null && offset == 0f && over > 0f) {
+                                taken = true
+                                right = true
+                                change.consume()
+                                offset = over.coerceIn(0f, rightMax)
                             }
                         }
                         if (drag == null || !taken) return@awaitEachGesture
                         horizontalDrag(drag.id) { change ->
                             velocity.addPosition(change.uptimeMillis, change.position)
-                            offset = (offset + change.positionChange().x).coerceIn(openOffset, 0f)
+                            offset = if (right) (offset + change.positionChange().x).coerceIn(0f, rightMax)
+                            else (offset + change.positionChange().x).coerceIn(openOffset, 0f)
                             change.consume()
+                        }
+                        if (right) {
+                            if (offset >= rightAt) swipeRight?.invoke()
+                            scope.launch { animate(offset, 0f) { value, _ -> offset = value } }
+                            return@awaitEachGesture
                         }
                         val v = velocity.calculateVelocity().x
                         val open = when {

@@ -18,8 +18,8 @@ use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JObjectArray, JString};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jbyteArray, jint, jlong, jstring};
 use thigh_high_cast::share::{
-    self, Connected, Device, Host, HostConfig, HostEvent, Intent, Item, KnownTrack, Link, Os,
-    Pending, Progress, Report, Track,
+    self, Comparison, Connected, Device, Host, HostConfig, HostEvent, Intent, Item, KnownTrack,
+    Link, Os, Pending, Progress, Report, Track,
 };
 
 fn throw(env: &mut JNIEnv, message: impl AsRef<str>) {
@@ -429,6 +429,12 @@ fn event_text(receiver: &Receiver, event: HostEvent) -> String {
     match event {
         HostEvent::Paired(device) => format!("paired\t{}", device_fields(&device)),
         HostEvent::PairingClosed => "pairing_closed".into(),
+        HostEvent::PairRequest { id, name, os, code } => format!(
+            "pair_request\t{id}\t{}\t{}\t{}",
+            os.as_str(),
+            field(&code),
+            field(&name)
+        ),
         HostEvent::Offer(offer) => {
             let mut out = format!(
                 "offer\t{}\t{}\t{}\t{}\t{}",
@@ -537,6 +543,8 @@ pub extern "system" fn Java_io_github_maelmbange_thighhigh_share_ShareNative_hos
 enum Stage {
     Ready(Link),
     NeedsCode(Pending),
+    /// Pairing by request: both screens show the same code.
+    Compare(Comparison),
     /// Taken by the call running now (pairing or sending).
     Busy,
 }
@@ -579,6 +587,7 @@ pub extern "system" fn Java_io_github_maelmbange_thighhigh_share_ShareNative_sen
     hosts: JString<'l>,
     port: jint,
     name: JString<'l>,
+    intent: jint,
 ) -> jlong {
     let result = (|| -> Result<Connected, String> {
         let dir = PathBuf::from(string(&mut env, &dir)?);
@@ -589,7 +598,12 @@ pub extern "system" fn Java_io_github_maelmbange_thighhigh_share_ShareNative_sen
             .filter_map(|h| h.trim().parse::<IpAddr>().ok())
             .map(|ip| SocketAddr::new(ip, port as u16))
             .collect();
-        share::connect_any(&dir, &addrs, &name, Os::Android, Intent::Send)
+        let intent = match intent {
+            1 => Intent::Relay,
+            2 => Intent::Pair,
+            _ => Intent::Send,
+        };
+        share::connect_any(&dir, &addrs, &name, Os::Android, intent)
             .map_err(|e| error_text(&e))
     })();
     match result {
@@ -603,6 +617,10 @@ pub extern "system" fn Java_io_github_maelmbange_thighhigh_share_ShareNative_sen
                 Connected::NeedsCode(pending) => {
                     let closer = closer_of!(pending.closer().ok());
                     (Stage::NeedsCode(pending), closer, String::new())
+                }
+                Connected::Compare(comparison) => {
+                    let closer = closer_of!(comparison.closer().ok());
+                    (Stage::Compare(comparison), closer, String::new())
                 }
             };
             Box::into_raw(Box::new(Outgoing {
@@ -629,6 +647,84 @@ pub extern "system" fn Java_io_github_maelmbange_thighhigh_share_ShareNative_sen
     match *unsafe { outgoing(handle) }.stage.lock().unwrap() {
         Stage::NeedsCode(_) => JNI_TRUE,
         _ => JNI_FALSE,
+    }
+}
+
+/// 0 = paired (ready), 1 = a code to type, 2 = a code to compare
+/// (pairing request), 3 = taken by a running call.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_share_ShareNative_sendStage(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jint {
+    match *unsafe { outgoing(handle) }.stage.lock().unwrap() {
+        Stage::Ready(_) => 0,
+        Stage::NeedsCode(_) => 1,
+        Stage::Compare(_) => 2,
+        Stage::Busy => 3,
+    }
+}
+
+/// The 6 digits to compare (pairing request), or null.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_share_ShareNative_sendCompareCode<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+) -> jstring {
+    let code = match &*unsafe { outgoing(handle) }.stage.lock().unwrap() {
+        Stage::Compare(comparison) => Some(comparison.code().to_string()),
+        _ => None,
+    };
+    match code {
+        Some(code) => new_string(&mut env, &code),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// Without blocking, while the code is shown: "kind|message" once the
+/// other owner refused, let it time out or left, else null. Poll it every
+/// few hundred ms.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_share_ShareNative_sendCompareEnded<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+) -> jstring {
+    let ended = match &mut *unsafe { outgoing(handle) }.stage.lock().unwrap() {
+        Stage::Compare(comparison) => comparison.ended().map(|e| error_text(&e)),
+        _ => None,
+    };
+    match ended {
+        Some(text) => new_string(&mut env, &text),
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// This owner saw the same code on both screens: waits for the other
+/// owner's answer (up to its prompt's 60 s). Blocking; stop it with
+/// `sendClose`. Throws "kind|message" (`declined`, `timeout`…).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_maelmbange_thighhigh_share_ShareNative_sendConfirm<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+) {
+    let out = unsafe { outgoing(handle) };
+    let result = (|| -> Result<(), String> {
+        let stage = std::mem::replace(&mut *out.stage.lock().unwrap(), Stage::Busy);
+        let Stage::Compare(comparison) = stage else {
+            return Err("protocol|not comparing a code".into());
+        };
+        let link = comparison.confirm().map_err(|e| error_text(&e))?;
+        *out.closer.lock().unwrap() = closer_of!(link.closer().ok());
+        *out.peer.lock().unwrap() = link.peer().name.clone();
+        *out.stage.lock().unwrap() = Stage::Ready(link);
+        Ok(())
+    })();
+    if let Err(message) = result {
+        throw(&mut env, message);
     }
 }
 

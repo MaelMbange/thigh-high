@@ -103,7 +103,7 @@
     <string name="filter_no_match">Aucun résultat.</string>
     <string name="more">Plus d\'options</string>
     <string name="track_actions_for">Actions pour %1$s</string>
-    <string name="playlist_swipe_hint">Glisse un morceau vers la gauche pour le retirer</string>
+    <string name="playlist_swipe_hint">Glisse un morceau vers la gauche pour le retirer, vers la droite pour l\'envoyer</string>
     <string name="playlist_minutes">%1$d min</string>
     <string name="hide">Masquer</string>
     <string name="search">Rechercher</string>
@@ -405,7 +405,7 @@
     <string name="share_code_type">Tape le code affiché sur %1$s</string>
     <string name="share_code_once">Il n\'est demandé qu\'une fois pour cet appareil.</string>
     <string name="share_pair_title">Associer un appareil</string>
-    <string name="share_pair_explain">Sur l\'autre appareil, choisis « %1$s » dans Envoyer vers…, puis tape ce code :</string>
+    <string name="share_pair_explain">Sur l\'autre appareil, ouvre Appareils, touche Associer à côté de « %1$s », puis J\'ai un code, et tape ce code :</string>
     <string name="share_pair_closes">Se ferme dans 2 minutes ou dès qu\'un appareil est associé.</string>
     <plurals name="share_request">
         <item quantity="one">%1$s veut t\'envoyer %2$d morceau (%3$s)</item>
@@ -482,4 +482,46 @@
     <string name="share_err_too_large">Trop de morceaux (500 au plus) ou fichier trop gros.</string>
     <string name="share_err_io">%1$s n\'est plus joignable. Vérifie que vous êtes sur le même Wi-Fi.</string>
     <string name="share_err_protocol">%1$s a une version incompatible : mets les deux applis à jour.</string>
+    <!-- Partage v1.3 (docs/share.md, canvas « 14 · Partage v1.3 ») -->
+    <string name="share_nearby">À proximité</string>
+    <string name="share_show_my_code">Afficher mon code</string>
+    <string name="share_default_badge">Par défaut</string>
+    <string name="share_default_device">Appareil par défaut</string>
+    <string name="share_shows_code">affiche un code</string>
+    <string name="share_pair_button">Associer</string>
+    <string name="share_pair_with">Associer %1$s</string>
+    <string name="share_pair_once">%1$s · une seule fois par appareil</string>
+    <string name="share_way_request">Envoyer une demande</string>
+    <string name="share_way_request_sub">Le même code s\'affiche sur les deux appareils : vérifie et confirme.</string>
+    <string name="share_way_code">J\'ai un code</string>
+    <string name="share_way_code_sub">%1$s affiche déjà son code (Afficher mon code) : tape-le.</string>
+    <string name="share_pair_request_title">Demande d\'association</string>
+    <string name="share_compare_check">Vérifie que %1$s affiche ce code</string>
+    <string name="share_compare_differs">S\'il est différent, annule : ce n\'est pas le bon appareil.</string>
+    <string name="share_confirm">Confirmer</string>
+    <string name="share_waiting_for">En attente de %1$s…</string>
+    <string name="share_compare_confirmed">Code %1$s confirmé ici. %2$s doit maintenant toucher Associer.</string>
+    <string name="share_pair_declined">%1$s a refusé l\'association.</string>
+    <string name="share_pair_request">%1$s veut s\'associer à cet appareil</string>
+    <string name="share_pair_request_code">Code %1$s</string>
+    <string name="share_pair_request_check">Vérifie que le même code s\'affiche sur %1$s. Ensuite, il pourra t\'envoyer des morceaux (tu acceptes chaque envoi).</string>
+    <string name="share_not_paired_yet">%1$s · pas encore associé</string>
+    <string name="share_pair_accept">Associer</string>
+    <string name="share_pair_device_row">Associer un appareil…</string>
+    <string name="share_pair_device_row_sub">Paramètres › Appareils</string>
+    <string name="share_swipe_default_hint">L\'appareil choisi recevra aussi les prochains glissés vers la droite.</string>
+    <string name="share_snack_sending">Envoi à %1$s…</string>
+    <string name="share_snack_sent">« %1$s » envoyé à %2$s</string>
+    <string name="share_snack_waiting">En attente de l\'accord de %1$s…</string>
+    <string name="share_snack_already">Déjà sur %1$s</string>
+    <string name="share_snack_receiving">Réception de %1$s… %2$d/%3$d</string>
+    <string name="share_pair_not_confirmed">%1$s n\'a pas confirmé l\'association.</string>
+    <string name="share_snack_paired">Associé à %1$s</string>
+    <string name="share_snack_receive_failed">La réception depuis %1$s a échoué.</string>
+    <plurals name="share_snack_received">
+        <item quantity="one">Reçu de %1$s : %2$d morceau</item>
+        <item quantity="other">Reçu de %1$s : %2$d morceaux</item>
+    </plurals>
+    <string name="share_see">Voir</string>
+    <string name="share_swipe_send">Envoyer</string>
 </resources>

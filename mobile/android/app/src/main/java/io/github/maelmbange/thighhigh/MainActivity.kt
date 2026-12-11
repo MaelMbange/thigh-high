@@ -279,6 +279,13 @@ class MainActivity : ComponentActivity() {
         val receiveUi by share.receive.collectAsStateWithLifecycle()
         val pairingUi by share.pairing.collectAsStateWithLifecycle()
         val receiving by share.receiving.collectAsStateWithLifecycle()
+        val pairRequest by share.pairRequest.collectAsStateWithLifecycle()
+        val pairUi by share.pair.collectAsStateWithLifecycle()
+        val defaultDevice by share.defaultDevice.collectAsStateWithLifecycle()
+        val shareSnack by share.snack.collectAsStateWithLifecycle()
+        // Envoi rapide: a row swiped to the right goes to the default device.
+        val defaultName = remember(defaultDevice, shareDevices) { shareDevices.firstOrNull { it.shortId == defaultDevice }?.name }
+        val swipeSend = remember(defaultName) { io.github.maelmbange.thighhigh.ui.SwipeSend(defaultName, share::swipeSend) }
         var devicesOpen by remember { mutableStateOf(false) }
         // The track whose actions sheet is open, and the playlist it was pressed in.
         var actionTrack by remember { mutableStateOf<Pair<Track, Playlist?>?>(null) }
@@ -300,7 +307,10 @@ class MainActivity : ComponentActivity() {
             startY = barBottom,
             endY = barBottom + with(pageDensity) { 320.dp.toPx() },
         )
-        CompositionLocalProvider(io.github.maelmbange.thighhigh.ui.LocalTrackSelection provides selection) {
+        CompositionLocalProvider(
+            io.github.maelmbange.thighhigh.ui.LocalTrackSelection provides selection,
+            io.github.maelmbange.thighhigh.ui.LocalSwipeSend provides swipeSend,
+        ) {
         Scaffold(
             modifier = Modifier.background(pageGlow),
             containerColor = Color.Transparent,
@@ -628,6 +638,25 @@ class MainActivity : ComponentActivity() {
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottomPad + 32.dp)
                     .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 0.45f to MaterialTheme.colorScheme.background)),
             )
+            // Sending by swipe and receiving: a snackbar above the mini player, never modal.
+            AnimatedVisibility(
+                visible = shareSnack != null,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPad + 8.dp),
+                enter = slideInVertically { it / 2 } + fadeIn(),
+                exit = slideOutVertically { it / 2 } + fadeOut(),
+            ) {
+                var last by remember { mutableStateOf<io.github.maelmbange.thighhigh.share.ShareSnack?>(null) }
+                shareSnack?.let { last = it }
+                last?.let { snack ->
+                    io.github.maelmbange.thighhigh.ui.ShareSnackbar(snack, onAction = { action ->
+                        when (action) {
+                            io.github.maelmbange.thighhigh.share.ShareSnack.Action.CancelSend -> share.cancelQuickSend()
+                            io.github.maelmbange.thighhigh.share.ShareSnack.Action.CancelReceive -> share.cancelReceive()
+                            io.github.maelmbange.thighhigh.share.ShareSnack.Action.See -> share.seeReceived()
+                        }
+                    })
+                }
+            }
             }
             }
         }
@@ -765,10 +794,14 @@ class MainActivity : ComponentActivity() {
             io.github.maelmbange.thighhigh.ui.DevicesPage(
                 receiving = receiving,
                 devices = shareDevices,
+                nearby = nearby,
+                defaultId = defaultDevice,
                 onReceiving = share::setReceiving,
-                onPair = share::openPairing,
+                onShowCode = share::openPairing,
                 onAutoAccept = share::setAutoAccept,
+                onDefault = { share.setDefault(if (it.shortId == defaultDevice) null else it.shortId) },
                 onForget = share::forget,
+                onPair = share::pairWays,
                 onBack = { devicesOpen = false },
             )
         }
@@ -777,13 +810,29 @@ class MainActivity : ComponentActivity() {
         sendUi?.let { ui ->
             io.github.maelmbange.thighhigh.ui.SendSheet(
                 ui = ui,
-                nearby = nearby,
-                paired = shareDevices,
+                devices = remember(nearby, shareDevices) { share.pairedNearby(nearby, shareDevices) },
+                defaultId = defaultDevice,
                 onPick = share::sendTo,
-                onSubmitCode = share::submitCode,
-                onBackToPicker = share::backToPicker,
+                onOpenDevices = {
+                    share.cancelSend()
+                    settingsOpen = true
+                    devicesOpen = true
+                },
                 onDismiss = share::cancelSend,
             )
+        }
+        pairUi?.let { ui ->
+            io.github.maelmbange.thighhigh.ui.PairSheet(
+                ui = ui,
+                onRequest = share::requestPairing,
+                onHaveCode = share::pairWithCode,
+                onConfirm = share::confirmPairing,
+                onSubmitCode = share::submitPairCode,
+                onDismiss = share::cancelPair,
+            )
+        }
+        pairRequest?.let { ask ->
+            io.github.maelmbange.thighhigh.ui.PairRequestDialog(ask) { accept -> share.answer(ask.id, accept, false) }
         }
         receiveUi?.let { ui ->
             io.github.maelmbange.thighhigh.ui.ReceiveSheet(

@@ -46,8 +46,17 @@ object ShareNative {
 
     // Sending.
     /** Blocking (a few seconds at most). [hosts]: addresses, comma apart. */
-    @JvmStatic external fun sendConnect(dir: String, hosts: String, port: Int, name: String): Long
+    /** [intent]: [INTENT_SEND], [INTENT_RELAY] or [INTENT_PAIR]. */
+    @JvmStatic external fun sendConnect(dir: String, hosts: String, port: Int, name: String, intent: Int): Long
     @JvmStatic external fun sendNeedsCode(handle: Long): Boolean
+    /** [STAGE_READY], [STAGE_CODE] (type the other's code) or [STAGE_COMPARE] (pairing request). */
+    @JvmStatic external fun sendStage(handle: Long): Int
+    /** The 6 digits both screens show (pairing request). */
+    @JvmStatic external fun sendCompareCode(handle: Long): String?
+    /** "kind|message" once the other owner refused or left while the code is shown, else null. */
+    @JvmStatic external fun sendCompareEnded(handle: Long): String?
+    /** The same code is on both screens: waits for the other owner. Blocking. */
+    @JvmStatic external fun sendConfirm(handle: Long)
     @JvmStatic external fun sendPeerName(handle: Long): String
     /** Blocking. On any error the connection is spent: connect again. */
     @JvmStatic external fun sendPair(handle: Long, code: String)
@@ -64,6 +73,13 @@ object ShareNative {
 
     /** `share::wire::SHARE_PROTOCOL`, announced as `v`. */
     @JvmStatic external fun protocol(): Int
+
+    const val INTENT_SEND = 0
+    const val INTENT_RELAY = 1
+    const val INTENT_PAIR = 2
+    const val STAGE_READY = 0
+    const val STAGE_CODE = 1
+    const val STAGE_COMPARE = 2
 
     /** Same as `thigh_high_cast::share::SERVICE_TYPE`. */
     const val SERVICE_TYPE = "_thighhigh-share._tcp"

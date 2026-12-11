@@ -78,10 +78,12 @@ data class TransferProgress(
 sealed interface SendUi {
     val request: SendRequest
 
-    /** The "Envoyer vers…" sheet; [error] under its header after a failed try. */
-    data class Picking(override val request: SendRequest, val error: String? = null) : SendUi
+    /**
+     * The "Envoyer vers…" sheet; [error] under its header after a failed try.
+     * [fromSwipe]: opened by a swipe with no default device (the one picked becomes it).
+     */
+    data class Picking(override val request: SendRequest, val error: String? = null, val fromSwipe: Boolean = false) : SendUi
     data class Connecting(override val request: SendRequest, val device: NearbyDevice) : SendUi
-    data class AskingCode(override val request: SendRequest, val device: NearbyDevice, val error: String? = null) : SendUi
     /** [progress] is null while the other device's owner hasn't answered. */
     data class Sending(override val request: SendRequest, val device: String, val progress: TransferProgress? = null) : SendUi
     data class Sent(override val request: SendRequest, val device: String, val sent: Int, val already: Int, val failed: Int) : SendUi
@@ -136,6 +138,37 @@ sealed interface ReceiveUi {
 /** Pairing mode, on this phone: the code to show and the time left. */
 data class PairingUi(val code: String, val secondsLeft: Int)
 
+/** "<Nom> veut s'associer à cet appareil": the code both screens show. */
+data class PairRequest(val id: Long, val name: String, val os: String, val code: String, val deadline: Long)
+
+/** Pairing with a nearby device, from Appareils (this phone asks). */
+sealed interface PairUi {
+    val device: NearbyDevice
+
+    /** "Envoyer une demande" or "J'ai un code". */
+    data class Ways(override val device: NearbyDevice) : PairUi
+    data class Connecting(override val device: NearbyDevice) : PairUi
+    /** "Vérifie que <Nom> affiche ce code" [Annuler] [Confirmer]. */
+    data class Compare(override val device: NearbyDevice, val code: String, val deadline: Long) : PairUi
+    /** Confirmed here; the other owner hasn't answered yet. */
+    data class Waiting(override val device: NearbyDevice, val code: String, val deadline: Long) : PairUi
+    /** The code shown on the other device (pairing mode). */
+    data class Code(override val device: NearbyDevice, val error: String? = null) : PairUi
+    data class Failed(override val device: NearbyDevice, val message: String) : PairUi
+}
+
+/** A short note above the mini player (never modal): sending by swipe, receiving. */
+data class ShareSnack(
+    val text: String,
+    val lead: Lead,
+    val action: Action? = null,
+    /** A track whose cover leads it ([Lead.Thumb]). */
+    val thumb: Long? = null,
+) {
+    enum class Lead { Spinner, Check, Error, Thumb }
+    enum class Action { CancelSend, CancelReceive, See }
+}
+
 /**
  * Sharing tracks with paired devices (docs/share.md): receiving while the
  * app process lives, sending from a track, a selection or a playlist,
@@ -164,8 +197,17 @@ class ShareController(
     @Volatile var foreground = false
         set(value) {
             field = value
-            if (value) notifier.cancelPrompt()
-            else _prompt.value?.let(notifier::showPrompt)
+            if (value) {
+                notifier.cancelPrompt()
+                // Devices are looked for while the app is on screen: the swipe
+                // needs to know at once whether the default device is there.
+                startBrowsing()
+            } else {
+                stopBrowsing()
+                _prompt.value?.let(notifier::showPrompt)
+                _pairRequest.value?.let(notifier::showPairRequest)
+                _relayPrompt.value?.let(notifier::showRelayPrompt)
+            }
         }
 
     /** The library, for the paths of tracks already here and duplicates. */
@@ -182,7 +224,7 @@ class ShareController(
     val devices: StateFlow<List<ShareDevice>> = _devices.asStateFlow()
 
     private val _nearby = MutableStateFlow<List<NearbyDevice>>(emptyList())
-    /** While the "Envoyer vers…" sheet is open. */
+    /** Devices seen on the Wi-Fi, while the app is on screen. */
     val nearby: StateFlow<List<NearbyDevice>> = _nearby.asStateFlow()
 
     private val _send = MutableStateFlow<SendUi?>(null)
@@ -200,8 +242,28 @@ class ShareController(
     private val _pairing = MutableStateFlow<PairingUi?>(null)
     val pairing: StateFlow<PairingUi?> = _pairing.asStateFlow()
 
+    private val _pairRequest = MutableStateFlow<PairRequest?>(null)
+    /** A device asks to pair with this phone. */
+    val pairRequest: StateFlow<PairRequest?> = _pairRequest.asStateFlow()
+
+    private val _pair = MutableStateFlow<PairUi?>(null)
+    /** This phone asks a nearby device to pair (Appareils). */
+    val pair: StateFlow<PairUi?> = _pair.asStateFlow()
+
+    private val _defaultDevice = MutableStateFlow(prefs.getString(DEFAULT_KEY, null))
+    /** The default device's short id: the last one sent to, or the one starred. */
+    val defaultDevice: StateFlow<String?> = _defaultDevice.asStateFlow()
+
+    private val _snack = MutableStateFlow<ShareSnack?>(null)
+    val snack: StateFlow<ShareSnack?> = _snack.asStateFlow()
+    private var snackJob: Job? = null
+
+    /** Tracks sent by a swipe, one after the other. */
+    private val quick = kotlinx.coroutines.channels.Channel<Track>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+
     init {
         ShareActionReceiver.onAnswer = { id, accept -> answer(id, accept, false) }
+        scope.launch { for (track in quick) quickSend(track) }
     }
 
     /** Starts receiving; called once the app opens. */
@@ -253,7 +315,14 @@ class ShareController(
     fun forget(device: ShareDevice) {
         val handle = host.takeIf { it != 0L } ?: return
         runCatching { ShareNative.hostForget(handle, device.id) }
+        if (_defaultDevice.value == device.shortId) setDefault(null)
         refreshDevices()
+    }
+
+    /** "Appareil par défaut" (the star), or the device just sent to. */
+    fun setDefault(shortId: String?) {
+        _defaultDevice.value = shortId
+        prefs.edit().putString(DEFAULT_KEY, shortId).apply()
     }
 
     private fun refreshDevices() {
@@ -347,7 +416,6 @@ class ShareController(
         stopBrowsing()
         found.clear()
         _nearby.value = emptyList()
-        ownId = host.takeIf { it != 0L }?.let { ShareNative.hostId(it) }
         val listener = object : NsdManager.DiscoveryListener {
             override fun onServiceFound(info: NsdServiceInfo) = scope.launch { queueResolve(info) }.let {}
             override fun onServiceLost(info: NsdServiceInfo) = scope.launch {
@@ -397,6 +465,7 @@ class ShareController(
         if (discovery == null) return
         fun attr(key: String) = info.attributes[key]?.toString(Charsets.UTF_8)
         val id = attr("id").orEmpty()
+        if (ownId == null) ownId = host.takeIf { it != 0L }?.let { ShareNative.hostId(it) }
         // This phone's own announcement.
         if (id.isNotEmpty() && id == ownId) return
         // Every IPv4 address it announced, tried in turn.
@@ -431,12 +500,17 @@ class ShareController(
     private var busy = false
 
     /** Opens the "Envoyer vers…" sheet. */
-    fun pick(request: SendRequest) {
+    fun pick(request: SendRequest, fromSwipe: Boolean = false) {
         if (request.tracks.isEmpty()) return
         cancelSend()
         refreshDevices()
-        _send.value = SendUi.Picking(request)
-        startBrowsing()
+        _send.value = SendUi.Picking(request, fromSwipe = fromSwipe)
+    }
+
+    /** Paired devices seen now (the only ones Envoyer vers… lists). */
+    fun pairedNearby(nearby: List<NearbyDevice> = _nearby.value, devices: List<ShareDevice> = _devices.value): List<NearbyDevice> {
+        val paired = devices.mapTo(HashSet()) { it.shortId }
+        return nearby.filter { it.id in paired }
     }
 
     fun sendTo(device: NearbyDevice) {
@@ -446,12 +520,14 @@ class ShareController(
             _send.value = SendUi.Picking(request, errorText("protocol", device.name))
             return
         }
+        // Any way of sending makes it the default device (docs/share.md, Envoi rapide).
+        setDefault(device.id)
         val mine = ++attempt
         _send.value = SendUi.Connecting(request, device)
         busy = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { ShareNative.sendConnect(dir, device.hosts, device.port, deviceName) }
+                runCatching { ShareNative.sendConnect(dir, device.hosts, device.port, deviceName, ShareNative.INTENT_SEND) }
             }
             busy = false
             val handle = result.getOrElse { err ->
@@ -464,65 +540,13 @@ class ShareController(
                 closeOutgoing(handle)
                 return@launch
             }
-            if (ShareNative.sendNeedsCode(handle)) {
-                outgoing = handle
-                _send.value = SendUi.AskingCode(request, device)
+            if (ShareNative.sendStage(handle) != ShareNative.STAGE_READY) {
+                // It forgot this phone: pairing happens on Appareils only (v1.3).
+                closeOutgoing(handle)
+                _send.value = SendUi.Picking(request, errorText("not_paired", device.name))
             } else {
                 transfer(handle, request, device.name, mine)
             }
-        }
-    }
-
-    /** The code shown on the other device (pairing mode). */
-    fun submitCode(code: String) {
-        val state = _send.value as? SendUi.AskingCode ?: return
-        if (busy) return
-        val device = state.device
-        val mine = ++attempt
-        _send.value = SendUi.Connecting(state.request, device)
-        var handle = outgoing
-        busy = true
-        scope.launch {
-            // A wrong code spends the connection: connect again for the next try.
-            if (handle == 0L) {
-                handle = withContext(Dispatchers.IO) {
-                    runCatching { ShareNative.sendConnect(dir, device.hosts, device.port, deviceName) }
-                }.getOrElse { err ->
-                    busy = false
-                    if (attempt == mine) _send.value = SendUi.Picking(state.request, errorText(ShareNative.errorKind(err.message), device.name))
-                    return@launch
-                }
-                if (attempt != mine) {
-                    busy = false
-                    closeOutgoing(handle)
-                    return@launch
-                }
-                if (!ShareNative.sendNeedsCode(handle)) {
-                    busy = false
-                    transfer(handle, state.request, device.name, mine)
-                    return@launch
-                }
-                outgoing = handle
-            }
-            // Kept in [outgoing] meanwhile, so Annuler can cut it.
-            val paired = withContext(Dispatchers.IO) { runCatching { ShareNative.sendPair(handle, code) } }
-            busy = false
-            if (outgoing == handle) outgoing = 0L
-            paired.onFailure { err ->
-                closeOutgoing(handle)
-                if (attempt != mine) return@launch
-                when (val kind = ShareNative.errorKind(err.message)) {
-                    "wrong_code", "code_changed" -> _send.value = SendUi.AskingCode(state.request, device, errorText(kind, device.name))
-                    else -> _send.value = SendUi.Picking(state.request, errorText(kind, device.name))
-                }
-                return@launch
-            }
-            if (attempt != mine) {
-                closeOutgoing(handle)
-                return@launch
-            }
-            refreshDevices()
-            transfer(handle, state.request, device.name, mine)
         }
     }
 
@@ -530,14 +554,7 @@ class ShareController(
         _send.value = SendUi.Sending(request, name)
         outgoing = handle
         busy = true
-        val (lines, covers) = withContext(Dispatchers.IO) {
-            val lines = request.tracks.joinToString("\n") { t ->
-                listOf(t.path.orEmpty(), (t.duration?.inWholeMilliseconds ?: 0L).toString(), t.title, t.artist.orEmpty(), t.album.orEmpty())
-                    .joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
-            }
-            val covers = request.tracks.mapIndexed { i, t -> if (i < COVERS_SENT) coverOf(t) else null }.toTypedArray()
-            lines to covers
-        }
+        val (lines, covers) = withContext(Dispatchers.IO) { offerOf(request) }
         val poll = scope.launch {
             while (isActive) {
                 delay(250)
@@ -557,11 +574,20 @@ class ShareController(
         result.onSuccess { text ->
             val f = text.split('\t')
             _send.value = SendUi.Sent(request, name, f[0].toIntOrNull() ?: 0, f.getOrNull(1)?.toIntOrNull() ?: 0, f.getOrNull(2)?.toIntOrNull() ?: 0)
-            stopBrowsing()
         }.onFailure { err ->
             val kind = ShareNative.errorKind(err.message)
             _send.value = SendUi.Picking(request, errorText(kind, name, ShareNative.errorMessage(err.message)))
         }
+    }
+
+    /** The tracks as the core takes them (one per line) and the first covers. */
+    private fun offerOf(request: SendRequest): Pair<String, Array<ByteArray?>> {
+        val lines = request.tracks.joinToString("\n") { t ->
+            listOf(t.path.orEmpty(), (t.duration?.inWholeMilliseconds ?: 0L).toString(), t.title, t.artist.orEmpty(), t.album.orEmpty())
+                .joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
+        }
+        val covers = request.tracks.mapIndexed { i, t -> if (i < COVERS_SENT) coverOf(t) else null }.toTypedArray()
+        return lines to covers
     }
 
     /** Annuler, or the sheet closed: stops whatever runs. */
@@ -575,17 +601,277 @@ class ShareController(
             if (!busy) closeOutgoing(handle)
         }
         _send.value = null
-        stopBrowsing()
     }
 
-    /** Back to the device list (from the code entry). */
-    fun backToPicker() {
-        val request = _send.value?.request ?: return
-        attempt++
-        val handle = outgoing
-        outgoing = 0L
-        if (handle != 0L && !busy) closeOutgoing(handle)
-        _send.value = SendUi.Picking(request)
+    // ---------------------------------------------------------- Envoi rapide
+
+    /** The connection of the swipe being sent, to cut it with Annuler. */
+    @Volatile private var quickHandle = 0L
+
+    /**
+     * A track swiped to the right: sent at once to the default device, with
+     * a snackbar; with no default device here, Envoyer vers… opens.
+     */
+    fun swipeSend(track: Track) {
+        val device = defaultNearby()
+        if (device == null) {
+            pick(SendRequest(listOf(track)), fromSwipe = true)
+            return
+        }
+        quick.trySend(track)
+    }
+
+    /** The default device, if it's on the Wi-Fi now. */
+    fun defaultNearby(): NearbyDevice? {
+        val id = _defaultDevice.value ?: return null
+        return pairedNearby().firstOrNull { it.id == id && it.compatible }
+    }
+
+    private suspend fun quickSend(track: Track) {
+        val device = defaultNearby()
+        if (device == null) {
+            withContext(Dispatchers.Main) { pick(SendRequest(listOf(track)), fromSwipe = true) }
+            return
+        }
+        val name = device.name
+        showSnack(ShareSnack(app.getString(R.string.share_snack_sending, name), ShareSnack.Lead.Spinner, ShareSnack.Action.CancelSend), sticky = true)
+        val handle = withContext(Dispatchers.IO) {
+            runCatching { ShareNative.sendConnect(dir, device.hosts, device.port, deviceName, ShareNative.INTENT_SEND) }
+        }.getOrElse { err ->
+            showSnack(ShareSnack(errorText(ShareNative.errorKind(err.message), name, ShareNative.errorMessage(err.message)), ShareSnack.Lead.Error))
+            return
+        }
+        if (ShareNative.sendStage(handle) != ShareNative.STAGE_READY) {
+            closeOutgoing(handle)
+            showSnack(ShareSnack(errorText("not_paired", name), ShareSnack.Lead.Error))
+            return
+        }
+        quickHandle = handle
+        val request = SendRequest(listOf(track))
+        val (lines, covers) = withContext(Dispatchers.IO) { offerOf(request) }
+        // No progress yet a moment after the offer: the other owner is asked.
+        val poll = scope.launch {
+            var waited = 0
+            var waiting = false
+            while (isActive) {
+                delay(250)
+                waited += 250
+                val started = ShareNative.sendProgress(handle) != null
+                if (!started && !waiting && waited >= 1500) {
+                    waiting = true
+                    showSnack(ShareSnack(app.getString(R.string.share_snack_waiting, name), ShareSnack.Lead.Spinner, ShareSnack.Action.CancelSend), sticky = true)
+                } else if (started && waiting) {
+                    waiting = false
+                    showSnack(ShareSnack(app.getString(R.string.share_snack_sending, name), ShareSnack.Lead.Spinner, ShareSnack.Action.CancelSend), sticky = true)
+                }
+            }
+        }
+        val result = withContext(Dispatchers.IO) { runCatching { ShareNative.sendTracks(handle, null, lines, covers) } }
+        poll.cancel()
+        quickHandle = 0L
+        closeOutgoing(handle)
+        result.onSuccess { text ->
+            val f = text.split('\t')
+            val sent = f[0].toIntOrNull() ?: 0
+            val already = f.getOrNull(1)?.toIntOrNull() ?: 0
+            val failed = f.getOrNull(2)?.toIntOrNull() ?: 0
+            when {
+                sent > 0 -> showSnack(ShareSnack(app.getString(R.string.share_snack_sent, track.title, name), ShareSnack.Lead.Check))
+                already > 0 -> showSnack(ShareSnack(app.getString(R.string.share_snack_already, name), ShareSnack.Lead.Check))
+                failed > 0 -> showSnack(ShareSnack(errorText("io", name), ShareSnack.Lead.Error))
+                else -> showSnack(ShareSnack(errorText("cancelled", name), ShareSnack.Lead.Error))
+            }
+        }.onFailure { err ->
+            showSnack(ShareSnack(errorText(ShareNative.errorKind(err.message), name, ShareNative.errorMessage(err.message)), ShareSnack.Lead.Error))
+        }
+    }
+
+    /** Annuler on the swipe's snackbar. */
+    fun cancelQuickSend() {
+        quickHandle.takeIf { it != 0L }?.let { ShareNative.sendClose(it) }
+    }
+
+    /** Shows [snack]; one that isn't [sticky] goes after a few seconds. */
+    private fun showSnack(snack: ShareSnack?, sticky: Boolean = false) {
+        snackJob?.cancel()
+        _snack.value = snack
+        if (snack != null && !sticky) {
+            snackJob = scope.launch {
+                delay(SNACK_MS)
+                if (_snack.value === snack) _snack.value = null
+            }
+        }
+    }
+
+    fun dismissSnack() = showSnack(null)
+
+    // ------------------------------------------------------- Associer (Appareils)
+
+    /** The connection of the pairing under way; a running call owns it and frees it itself. */
+    private var pairHandle = 0L
+    private var pairAttempt = 0
+    private var pairBusy = false
+
+    /** "Associer" on a nearby device: the two ways. */
+    fun pairWays(device: NearbyDevice) {
+        cancelPair()
+        _pair.value = if (device.compatible) PairUi.Ways(device) else PairUi.Failed(device, errorText("protocol", device.name))
+    }
+
+    /** "Envoyer une demande": both screens show the same code. */
+    fun requestPairing() = connectForPairing(ShareNative.INTENT_PAIR)
+
+    /**
+     * "J'ai un code": the other device shows its code (pairing mode). Also
+     * a Pair connection: the core answers NeedCode then, else Compare.
+     */
+    fun pairWithCode() = connectForPairing(ShareNative.INTENT_PAIR)
+
+    private fun connectForPairing(intent: Int) {
+        val device = _pair.value?.device ?: return
+        if (pairBusy) return
+        val mine = ++pairAttempt
+        _pair.value = PairUi.Connecting(device)
+        pairBusy = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { ShareNative.sendConnect(dir, device.hosts, device.port, deviceName, intent) }
+            }
+            pairBusy = false
+            val handle = result.getOrElse { err ->
+                if (pairAttempt == mine) _pair.value = PairUi.Failed(device, errorText(ShareNative.errorKind(err.message), device.name))
+                return@launch
+            }
+            if (pairAttempt != mine) {
+                closeOutgoing(handle)
+                return@launch
+            }
+            when (ShareNative.sendStage(handle)) {
+                ShareNative.STAGE_COMPARE -> {
+                    pairHandle = handle
+                    val code = ShareNative.sendCompareCode(handle).orEmpty()
+                    _pair.value = PairUi.Compare(device, code, System.currentTimeMillis() + CONSENT_MS)
+                    watchComparison(handle, mine, device)
+                }
+                ShareNative.STAGE_CODE -> {
+                    pairHandle = handle
+                    _pair.value = PairUi.Code(device)
+                }
+                else -> {
+                    // Already paired both ways.
+                    closeOutgoing(handle)
+                    pairedWith(device)
+                }
+            }
+        }
+    }
+
+    /** While the code is shown: a refusal (or a departure) shows at once. */
+    private fun watchComparison(handle: Long, mine: Int, device: NearbyDevice) = scope.launch {
+        while (isActive && pairAttempt == mine && !pairBusy && pairHandle == handle) {
+            val ended = ShareNative.sendCompareEnded(handle)
+            if (ended != null) {
+                pairHandle = 0L
+                closeOutgoing(handle)
+                val kind = ShareNative.errorKind(ended)
+                _pair.value = PairUi.Failed(
+                    device,
+                    if (kind == "declined") app.getString(R.string.share_pair_declined, device.name) else errorText(kind, device.name),
+                )
+                break
+            }
+            delay(300)
+        }
+    }
+
+    /** "Confirmer": the same code shows on both screens. */
+    fun confirmPairing() {
+        val state = _pair.value as? PairUi.Compare ?: return
+        val handle = pairHandle.takeIf { it != 0L } ?: return
+        if (pairBusy) return
+        val mine = ++pairAttempt
+        _pair.value = PairUi.Waiting(state.device, state.code, state.deadline)
+        pairBusy = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { ShareNative.sendConfirm(handle) } }
+            pairBusy = false
+            if (pairHandle == handle) pairHandle = 0L
+            closeOutgoing(handle)
+            if (pairAttempt != mine) return@launch
+            result.onSuccess { pairedWith(state.device) }.onFailure { err ->
+                val kind = ShareNative.errorKind(err.message)
+                _pair.value = PairUi.Failed(
+                    state.device,
+                    if (kind == "declined") app.getString(R.string.share_pair_declined, state.device.name) else errorText(kind, state.device.name),
+                )
+            }
+        }
+    }
+
+    /** The code typed for a device in pairing mode. */
+    fun submitPairCode(code: String) {
+        val state = _pair.value as? PairUi.Code ?: return
+        if (pairBusy) return
+        val device = state.device
+        val mine = ++pairAttempt
+        _pair.value = PairUi.Connecting(device)
+        var handle = pairHandle
+        pairBusy = true
+        scope.launch {
+            // A wrong code spends the connection: connect again for the next try.
+            if (handle == 0L) {
+                handle = withContext(Dispatchers.IO) {
+                    runCatching { ShareNative.sendConnect(dir, device.hosts, device.port, deviceName, ShareNative.INTENT_PAIR) }
+                }.getOrElse { err ->
+                    pairBusy = false
+                    if (pairAttempt == mine) _pair.value = PairUi.Failed(device, errorText(ShareNative.errorKind(err.message), device.name))
+                    return@launch
+                }
+                if (pairAttempt != mine) {
+                    pairBusy = false
+                    closeOutgoing(handle)
+                    return@launch
+                }
+                val stage = ShareNative.sendStage(handle)
+                if (stage != ShareNative.STAGE_CODE) {
+                    pairBusy = false
+                    closeOutgoing(handle)
+                    if (stage == ShareNative.STAGE_READY) pairedWith(device)
+                    else _pair.value = PairUi.Failed(device, errorText("not_paired", device.name))
+                    return@launch
+                }
+                pairHandle = handle
+            }
+            val paired = withContext(Dispatchers.IO) { runCatching { ShareNative.sendPair(handle, code) } }
+            pairBusy = false
+            if (pairHandle == handle) pairHandle = 0L
+            closeOutgoing(handle)
+            if (pairAttempt != mine) return@launch
+            paired.onSuccess { pairedWith(device) }.onFailure { err ->
+                when (val kind = ShareNative.errorKind(err.message)) {
+                    "wrong_code", "code_changed" -> _pair.value = PairUi.Code(device, errorText(kind, device.name))
+                    else -> _pair.value = PairUi.Failed(device, errorText(kind, device.name))
+                }
+            }
+        }
+    }
+
+    private fun pairedWith(device: NearbyDevice) {
+        refreshDevices()
+        _pair.value = null
+        showSnack(ShareSnack(app.getString(R.string.share_snack_paired, device.name), ShareSnack.Lead.Check))
+    }
+
+    /** Annuler, or the sheet closed. */
+    fun cancelPair() {
+        pairAttempt++
+        val handle = pairHandle
+        pairHandle = 0L
+        if (handle != 0L) {
+            ShareNative.sendClose(handle)
+            if (!pairBusy) closeOutgoing(handle)
+        }
+        _pair.value = null
     }
 
     private fun closeOutgoing(handle: Long) {
@@ -625,7 +911,13 @@ class ShareController(
             val offer = _prompt.value!!
             _prompt.value = null
             notifier.cancelPrompt()
-            if (accept) _receive.value = ReceiveUi.Receiving(offer)
+            if (accept) startReceiving(offer)
+        }
+        _pairRequest.value?.takeIf { it.id == id }?.let { ask ->
+            _pairRequest.value = null
+            notifier.cancelPrompt()
+            // Paired once the other owner confirms too; until then it may still give up.
+            if (accept) pairAccepted = ask
         }
         if (_relayPrompt.value?.id == id) {
             _relayPrompt.value = null
@@ -634,10 +926,38 @@ class ShareController(
         if (always) refreshDevices()
     }
 
-    /** Annuler on the receiving sheet. */
+    /** A pairing request accepted here, the other owner not confirmed yet. */
+    private var pairAccepted: PairRequest? = null
+
+    /** The transfer coming in now: shown in the snackbar, never in a sheet (v1.3). */
+    private var incoming: Incoming? = null
+    /** The last result, for the snackbar's Voir. */
+    private var lastReceived: ReceiveUi.Received? = null
+
+    private fun startReceiving(offer: Incoming) {
+        incoming = offer
+        receivingSnack(offer, null)
+    }
+
+    private fun receivingSnack(offer: Incoming, progress: TransferProgress?) {
+        val total = progress?.files ?: offer.toReceive
+        val done = ((progress?.filesDone ?: 0) + 1).coerceAtMost(total.coerceAtLeast(1))
+        showSnack(
+            ShareSnack(app.getString(R.string.share_snack_receiving, offer.from.name, done, total), ShareSnack.Lead.Spinner, ShareSnack.Action.CancelReceive),
+            sticky = true,
+        )
+    }
+
+    /** Annuler on the receiving snackbar. */
     fun cancelReceive() {
-        val receiving = _receive.value as? ReceiveUi.Receiving ?: return
-        host.takeIf { it != 0L }?.let { ShareNative.hostCancel(it, receiving.offer.id) }
+        val offer = incoming ?: return
+        host.takeIf { it != 0L }?.let { ShareNative.hostCancel(it, offer.id) }
+    }
+
+    /** Voir: the summary of the last reception. */
+    fun seeReceived() {
+        lastReceived?.let { _receive.value = it }
+        dismissSnack()
     }
 
     fun dismissReceive() {
@@ -663,6 +983,10 @@ class ShareController(
         val f = lines[0].split('\t')
         when (f[0]) {
             "paired" -> {
+                pairAccepted?.let { ask ->
+                    pairAccepted = null
+                    showSnack(ShareSnack(app.getString(R.string.share_snack_paired, ask.name), ShareSnack.Lead.Check))
+                }
                 refreshDevices()
                 withContext(Dispatchers.Main) { closePairingUi() }
             }
@@ -692,19 +1016,29 @@ class ShareController(
                     _prompt.value = offer
                     if (!foreground) notifier.showPrompt(offer)
                 } else {
-                    _receive.value = ReceiveUi.Receiving(offer)
+                    startReceiving(offer)
                 }
             }
             "prompt_closed" -> {
                 val id = f[1].toLong()
                 if (_prompt.value?.id == id) _prompt.value = null
                 if (_relayPrompt.value?.id == id) _relayPrompt.value = null
+                if (_pairRequest.value?.id == id) _pairRequest.value = null
                 notifier.cancelPrompt()
+                pairAccepted?.takeIf { it.id == id }?.let { ask ->
+                    pairAccepted = null
+                    showSnack(ShareSnack(app.getString(R.string.share_pair_not_confirmed, ask.name), ShareSnack.Lead.Error))
+                }
+            }
+            "pair_request" -> {
+                val ask = PairRequest(f[1].toLong(), f.getOrElse(4) { "?" }, f.getOrElse(2) { "pc" }, f.getOrElse(3) { "" }, System.currentTimeMillis() + CONSENT_MS)
+                _pairRequest.value = ask
+                if (!foreground) notifier.showPairRequest(ask)
             }
             "progress" -> {
                 val id = f[1].toLong()
                 val progress = parseProgress(f.drop(2)) ?: return
-                _receive.update { if (it is ReceiveUi.Receiving && it.offer.id == id) it.copy(progress = progress) else it }
+                incoming?.takeIf { it.id == id }?.let { receivingSnack(it, progress) }
             }
             "received" -> {
                 val id = f[1].toLong()
@@ -746,10 +1080,26 @@ class ShareController(
                     _prompt.value = null
                     notifier.cancelPrompt()
                 }
-                // Only a transfer that started is reported; a declined or unanswered offer just goes.
-                val shown = _receive.value
-                if ((shown is ReceiveUi.Receiving && shown.offer.id == id) || sent > 0) {
-                    _receive.value = ReceiveUi.Received(from.name, sent, already, failed, cancelled, error, playlist, playlistId, trackIds)
+                // Only a transfer that started is reported, in the snackbar; a
+                // declined or unanswered offer just goes.
+                val started = incoming?.id == id
+                if (started) incoming = null
+                if (started || sent > 0) {
+                    val result = ReceiveUi.Received(from.name, sent, already, failed, cancelled, error, playlist, playlistId, trackIds)
+                    lastReceived = result
+                    showSnack(
+                        when {
+                            cancelled -> ShareSnack(app.getString(R.string.share_receive_cancelled), ShareSnack.Lead.Error)
+                            sent == 0 && error != null -> ShareSnack(app.getString(R.string.share_snack_receive_failed, from.name), ShareSnack.Lead.Error)
+                            else -> ShareSnack(
+                                // N = received + already there (docs/share.md).
+                                app.resources.getQuantityString(R.plurals.share_snack_received, sent + already, from.name, sent + already),
+                                if (trackIds.isNotEmpty()) ShareSnack.Lead.Thumb else ShareSnack.Lead.Check,
+                                ShareSnack.Action.See,
+                                trackIds.firstOrNull(),
+                            )
+                        },
+                    )
                 }
             }
             "relay" -> {
@@ -861,6 +1211,8 @@ class ShareController(
     private companion object {
         const val TAG = "Share"
         const val RECEIVE_KEY = "receive"
+        const val DEFAULT_KEY = "default"
+        const val SNACK_MS = 4_000L
         const val PAIRING_SECONDS = 120
         const val CONSENT_MS = 60_000L
         const val COVER_SIZE = 160

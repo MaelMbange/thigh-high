@@ -570,13 +570,16 @@ fun PlaylistDetail(
             }
             items(shown, key = { it.id }) { track ->
                 Box(Modifier.animateItem()) {
+                    val selecting = selection?.isOn(selectionKey) == true
+                    val swipeSend = LocalSwipeSend.current
                     SwipeToReveal(
                         onAction = { onRemove(track) },
                         icon = Icons.Default.RemoveCircleOutline,
                         label = R.string.remove,
+                        onSwipeRight = swipeSend?.takeIf { !selecting }?.let { send -> { send.send(track) } },
+                        rightLabel = swipeSend?.label,
                     ) {
                         // A long press starts selecting (to send tracks); ⋮ opens the actions.
-                        val selecting = selection?.isOn(selectionKey) == true
                         TrackRow(
                             track,
                             current = track.id == currentId,

@@ -47,7 +47,18 @@ class ShareNotifier(private val context: Context) {
         post(ask.id, context.getString(R.string.share_relay_title), context.getString(R.string.share_relay_request, ask.from.name) + " " + ask.url, null)
     }
 
-    private fun post(id: Long, title: String, text: String, cover: android.graphics.Bitmap?) {
+    /** "<Nom> veut s'associer à cet appareil", with the code to compare. */
+    fun showPairRequest(ask: PairRequest) {
+        post(
+            ask.id,
+            context.getString(R.string.share_pair_request, ask.name),
+            context.getString(R.string.share_pair_request_code, ask.code.chunked(3).joinToString(" ")),
+            null,
+            context.getString(R.string.share_pair_accept),
+        )
+    }
+
+    private fun post(id: Long, title: String, text: String, cover: android.graphics.Bitmap?, acceptLabel: String = context.getString(R.string.share_accept)) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -75,7 +86,7 @@ class ShareNotifier(private val context: Context) {
             .setAutoCancel(true)
             .setTimeoutAfter(60_000)
             .addAction(0, context.getString(R.string.share_decline), action(false))
-            .addAction(0, context.getString(R.string.share_accept), action(true))
+            .addAction(0, acceptLabel, action(true))
             .build()
         runCatching { manager.notify(NOTIFICATION_ID, notification) }
     }
