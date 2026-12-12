@@ -3590,7 +3590,7 @@ dependencies = [
 
 [[package]]
 name = "thigh-high"
-version = "0.9.22"
+version = "0.9.29"
 dependencies = [
  "color-eyre",
  "dirs",
@@ -3607,7 +3607,7 @@ dependencies = [
 
 [[package]]
 name = "thigh-high-android"
-version = "0.9.22"
+version = "0.9.29"
 dependencies = [
  "jni 0.21.1",
  "thigh-high-cast",
@@ -3616,7 +3616,7 @@ dependencies = [
 
 [[package]]
 name = "thigh-high-cast"
-version = "0.9.22"
+version = "0.9.29"
 dependencies = [
  "if-addrs",
  "mdns-sd",
@@ -3628,7 +3628,7 @@ dependencies = [
 
 [[package]]
 name = "thigh-high-core"
-version = "0.9.22"
+version = "0.9.29"
 dependencies = [
  "eyre",
  "image",
@@ -3639,7 +3639,7 @@ dependencies = [
 
 [[package]]
 name = "thigh_high_flutter"
-version = "0.9.22"
+version = "0.9.29"
 dependencies = [
  "anyhow",
  "audioadapter-buffers",

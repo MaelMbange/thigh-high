@@ -6,7 +6,11 @@ name: iOS
 
 on:
   workflow_dispatch:
+  # Every pull request to main, so it can be a required check.
+  pull_request:
+    branches: [main]
   push:
+    branches: [main]
     paths:
       - "mobile/flutter/**"
       - "crates/flutter/**"
