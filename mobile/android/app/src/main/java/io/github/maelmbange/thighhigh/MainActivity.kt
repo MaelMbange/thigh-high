@@ -33,19 +33,27 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.material3.TopAppBarDefaults
+import io.github.maelmbange.thighhigh.ui.barTint
+import io.github.maelmbange.thighhigh.ui.paperGrain
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Settings
 import io.github.maelmbange.thighhigh.ui.CastScreen
-import io.github.maelmbange.thighhigh.ui.SettingsSheet
+import io.github.maelmbange.thighhigh.ui.SettingsScreen
+import io.github.maelmbange.thighhigh.ui.LocalBackdrop
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -55,6 +63,7 @@ import io.github.maelmbange.thighhigh.ui.NavBar
 import io.github.maelmbange.thighhigh.ui.NavItem
 import io.github.maelmbange.thighhigh.ui.PlaylistDetail
 import io.github.maelmbange.thighhigh.ui.FavoritesIcon
+import io.github.maelmbange.thighhigh.ui.FavoritesHero
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,13 +81,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,44 +111,63 @@ import io.github.maelmbange.thighhigh.ui.MiniPlayer
 import io.github.maelmbange.thighhigh.ui.PermissionScreen
 import io.github.maelmbange.thighhigh.ui.PlayerScreen
 import io.github.maelmbange.thighhigh.ui.ThighHighTheme
+import io.github.maelmbange.thighhigh.ui.LocalThemeLock
+import io.github.maelmbange.thighhigh.ui.LocalSeekStyle
+import androidx.compose.runtime.CompositionLocalProvider
 
 class MainActivity : ComponentActivity() {
     private val viewModel: LibraryViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        hideNavigationBar()
+        // Transparent system bars: the tinted top bar and tab bar run under them.
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             // The whole interface follows the cover of the track that plays.
             val cover by viewModel.cover.collectAsStateWithLifecycle()
             val cast by viewModel.cast.ui.collectAsStateWithLifecycle()
             // While listening to another device, its cover colors the app.
-            val palette = (cast as? io.github.maelmbange.thighhigh.cast.CastUi.Listening)?.track?.palette ?: cover.palette
-            ThighHighTheme(palette) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    App(viewModel)
+            val dynamic = (cast as? io.github.maelmbange.thighhigh.cast.CastUi.Listening)?.track?.palette
+                ?: (cast as? io.github.maelmbange.thighhigh.cast.CastUi.Broadcasting)?.jamTrack?.palette
+                ?: cover.palette
+            // Settings can fix the colors of one chosen track instead.
+            val themeFixed by viewModel.themeFixed.collectAsStateWithLifecycle()
+            val themeTrack by viewModel.themeTrack.collectAsStateWithLifecycle()
+            val locked = themeTrack?.palette?.takeIf { themeFixed }
+            val seekStyle by viewModel.seekStyle.collectAsStateWithLifecycle()
+            val backdrop by viewModel.backdrop.collectAsStateWithLifecycle()
+            ThighHighTheme(locked ?: dynamic) {
+                CompositionLocalProvider(LocalThemeLock provides locked, LocalSeekStyle provides seekStyle, LocalBackdrop provides backdrop) {
+                    // Dark status bar icons on a light interface, light ones on a dark one.
+                    val dark = io.github.maelmbange.thighhigh.ui.Painterly.isDark
+                    androidx.compose.runtime.LaunchedEffect(dark) {
+                        val bar = if (!dark) androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                        else androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                        enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
+                        if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+                    }
+                    Surface(Modifier.fillMaxSize().paperGrain(), color = MaterialTheme.colorScheme.background) {
+                        App(viewModel)
+                    }
                 }
             }
         }
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        // Dialogs and other apps can bring the bar back; hide it again on return.
-        if (hasFocus) hideNavigationBar()
+    // Sharing requests show as a notification while the app is not on screen.
+    override fun onStart() {
+        super.onStart()
+        viewModel.share.foreground = true
     }
 
-    /**
-     * Hides the phone's navigation bar. A swipe up from the bottom edge shows it
-     * for a moment, then it hides again by itself.
-     */
-    private fun hideNavigationBar() {
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.navigationBars())
-        }
+    override fun onStop() {
+        super.onStop()
+        viewModel.share.foreground = false
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -233,6 +266,27 @@ class MainActivity : ComponentActivity() {
         val castNotice by viewModel.cast.notice.collectAsStateWithLifecycle()
         val castOpen by viewModel.castOpen.collectAsStateWithLifecycle()
         val pulseSource by viewModel.pulseSource.collectAsStateWithLifecycle()
+        // Selection mode (long press on a track), to send several tracks at once.
+        val selection = remember { io.github.maelmbange.thighhigh.ui.TrackSelection() }
+        // Leaving the list it was started in ends it.
+        LaunchedEffect(tab, homeView, openPlaylistId) { selection.clear() }
+        val share = viewModel.share
+        val sendUi by share.send.collectAsStateWithLifecycle()
+        val nearby by share.nearby.collectAsStateWithLifecycle()
+        val shareDevices by share.devices.collectAsStateWithLifecycle()
+        val sharePrompt by share.prompt.collectAsStateWithLifecycle()
+        val relayPrompt by share.relayPrompt.collectAsStateWithLifecycle()
+        val receiveUi by share.receive.collectAsStateWithLifecycle()
+        val pairingUi by share.pairing.collectAsStateWithLifecycle()
+        val receiving by share.receiving.collectAsStateWithLifecycle()
+        val pairRequest by share.pairRequest.collectAsStateWithLifecycle()
+        val pairUi by share.pair.collectAsStateWithLifecycle()
+        val defaultDevice by share.defaultDevice.collectAsStateWithLifecycle()
+        val shareSnack by share.snack.collectAsStateWithLifecycle()
+        // Envoi rapide: a row swiped to the right goes to the default device.
+        val defaultName = remember(defaultDevice, shareDevices) { shareDevices.firstOrNull { it.shortId == defaultDevice }?.name }
+        val swipeSend = remember(defaultName) { io.github.maelmbange.thighhigh.ui.SwipeSend(defaultName, share::swipeSend) }
+        var devicesOpen by remember { mutableStateOf(false) }
         // The track whose actions sheet is open, and the playlist it was pressed in.
         var actionTrack by remember { mutableStateOf<Pair<Track, Playlist?>?>(null) }
         val current = tracks?.firstOrNull { it.id == playback.currentId }
@@ -240,20 +294,69 @@ class MainActivity : ComponentActivity() {
         var lastTrack by remember { mutableStateOf<Track?>(null) }
         if (current != null) lastTrack = current
 
+        // A playlist or the favorites open: the page draws its own bar.
+        val detailOpen = (tab == Tab.Library && homeView == HomeView.Favorites) ||
+            (tab == Tab.Playlists && openPlaylistId != null && playlists.any { it.id == openPlaylistId })
+        // One background behind every tab: the bar's tint carries on below
+        // the (transparent) bar and fades out further down, with no edge.
+        val pageDensity = androidx.compose.ui.platform.LocalDensity.current
+        val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val barBottom = with(pageDensity) { (statusTop + 64.dp).toPx() }
+        val pageGlow = androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(barTint(), MaterialTheme.colorScheme.background),
+            startY = barBottom,
+            endY = barBottom + with(pageDensity) { 320.dp.toPx() },
+        )
+        CompositionLocalProvider(
+            io.github.maelmbange.thighhigh.ui.LocalTrackSelection provides selection,
+            io.github.maelmbange.thighhigh.ui.LocalSwipeSend provides swipeSend,
+        ) {
         Scaffold(
+            modifier = Modifier.background(pageGlow),
+            containerColor = Color.Transparent,
             topBar = {
+                // The bar's room stays when a playlist or the favorites open, so
+                // the pages never jump while one slides over the other: each page
+                // takes that room itself (LocalTopPad), the details draw over it.
+                var barHeight by remember { mutableIntStateOf(0) }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = with(pageDensity) { barHeight.toDp() })
+                        .onSizeChanged { if (it.height > barHeight) barHeight = it.height },
+                ) {
+                AnimatedVisibility(!detailOpen, enter = fadeIn(tween(220)), exit = fadeOut(tween(220))) {
                 TopAppBar(
+                    // Tinted by the cover like the rest of the interface; the home
+                    // screen's glow starts from this same color below it.
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
                     title = {
-                        Text(
-                            when (tab) {
-                                Tab.Library -> stringResource(
-                                    if (homeView == HomeView.All) R.string.home_all_title else R.string.app_name
+                        Column {
+                            Text(
+                                when (tab) {
+                                    Tab.Library -> stringResource(
+                                        if (homeView == HomeView.All) R.string.home_all_title else R.string.app_name
+                                    )
+                                    Tab.Playlists -> stringResource(R.string.tab_playlists)
+                                    Tab.Download -> stringResource(R.string.tab_download)
+                                },
+                                color = TextColors.title,
+                            )
+                            // On Tout: how many tracks, and how many of them a filter keeps.
+                            val all = tracks?.size
+                            if (tab == Tab.Library && homeView == HomeView.All && all != null) {
+                                val shown = visibleTracks?.size ?: all
+                                Text(
+                                    if (filter != null || query.isNotBlank()) pluralStringResource(R.plurals.tracks_of, all, shown, all)
+                                    else pluralStringResource(R.plurals.track_count, all, all),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextColors.info,
                                 )
-                                Tab.Playlists -> stringResource(R.string.tab_playlists)
-                                Tab.Download -> stringResource(R.string.tab_download)
-                            },
-                            color = TextColors.title,
-                        )
+                            }
+                        }
                     },
                     navigationIcon = {
                         if (tab == Tab.Library && homeView == HomeView.All) {
@@ -267,21 +370,26 @@ class MainActivity : ComponentActivity() {
                         // broadcasting or listening.
                         val castActive = castUi is io.github.maelmbange.thighhigh.cast.CastUi.Broadcasting ||
                             castUi is io.github.maelmbange.thighhigh.cast.CastUi.Listening
-                        IconButton(onClick = { viewModel.castOpen.value = true }, modifier = Modifier.testTag("castButton")) {
+                        // Tout keeps only its own actions (filter and menu), as on the mockup.
+                        if (!(tab == Tab.Library && homeView == HomeView.All)) IconButton(onClick = { viewModel.castOpen.value = true }, modifier = Modifier.testTag("castButton")) {
                             Icon(
                                 Icons.Default.Podcasts,
                                 stringResource(R.string.cast),
                                 tint = if (castActive) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                             )
                         }
-                        IconButton(onClick = { settingsOpen = true }) {
+                        if (!(tab == Tab.Library && homeView == HomeView.All)) IconButton(onClick = { settingsOpen = true }) {
                             Icon(Icons.Default.Settings, stringResource(R.string.settings))
                         }
                         if (tab == Tab.Library && homeView == HomeView.All && granted) {
                             // A dot on the button while a filter is on.
                             IconButton(onClick = { filterSheetOpen = true }) {
                                 BadgedBox(badge = { if (filter != null) Badge(containerColor = MaterialTheme.colorScheme.primary) }) {
-                                    Icon(Icons.Default.FilterList, stringResource(R.string.filter))
+                                    Icon(
+                                        Icons.Default.FilterList,
+                                        stringResource(R.string.filter),
+                                        tint = if (filter != null) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                    )
                                 }
                             }
                             Box {
@@ -289,6 +397,13 @@ class MainActivity : ComponentActivity() {
                                     Icon(Icons.Default.MoreVert, stringResource(R.string.more))
                                 }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.refresh)) },
+                                        onClick = {
+                                            menuOpen = false
+                                            viewModel.pullRefresh()
+                                        },
+                                    )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.detect_genres)) },
                                         enabled = genreScan?.finished != false,
@@ -302,6 +417,8 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                 )
+                }
+                }
             },
             bottomBar = {
                 Column {
@@ -317,6 +434,8 @@ class MainActivity : ComponentActivity() {
                             playback.isPlaying,
                             durationMs = playback.durationMs,
                             positionMs = viewModel::positionMs,
+                            cover = cover.bitmap.takeIf { cover.trackId == track.id },
+                            onPrevious = { viewModel.skipPrevious() },
                             onNext = { viewModel.next() },
                             onOpen = { viewModel.playerOpen.value = true },
                             onTogglePlay = viewModel::togglePlayPause,
@@ -349,13 +468,24 @@ class MainActivity : ComponentActivity() {
         ) { padding ->
             // The tabs sit side by side: a swipe left or right moves to the
             // next one, and tapping a tab in the bar slides there too.
+            // Lists scroll under the mini player and the tabs, fading out
+            // behind them, and keep that much room at their end.
+            val bottomPad = padding.calculateBottomPadding()
+            Box(Modifier.fillMaxSize()) {
+            val topPad = padding.calculateTopPadding()
+            androidx.compose.runtime.CompositionLocalProvider(
+                io.github.maelmbange.thighhigh.ui.LocalBottomPad provides bottomPad,
+                io.github.maelmbange.thighhigh.ui.LocalTopPad provides topPad,
+            ) {
             HorizontalPager(
                 pagerState,
-                Modifier.padding(padding),
                 key = { Tab.entries[it] },
             ) { page ->
               val tab = Tab.entries[page]
-              Box(Modifier.fillMaxSize()) {
+              // Pages below the bar keep clear of it; the playlists and the
+              // home views place themselves (their details draw their own bar).
+              val pagePad = if (tab == Tab.Download || (tab == Tab.Library && !granted)) topPad else 0.dp
+              Box(Modifier.fillMaxSize().padding(top = pagePad)) {
                 when (tab) {
                     Tab.Library -> if (granted) {
                       BackHandler(enabled = homeView != HomeView.Home && pagerState.currentPage == Tab.Library.ordinal) {
@@ -376,6 +506,7 @@ class MainActivity : ComponentActivity() {
                           },
                           label = "home",
                       ) { view ->
+                      Box(Modifier.fillMaxSize().padding(top = if (view == HomeView.Favorites) 0.dp else topPad)) {
                       when (view) {
                       HomeView.Home -> HomeScreen(
                           favoritesCount = remember(favorites, tracks) { favorites.tracks(tracks.orEmpty()).size },
@@ -396,6 +527,13 @@ class MainActivity : ComponentActivity() {
                           },
                           onCreatePlaylist = { viewModel.createPlaylist(it) },
                           onDeletePlaylist = viewModel::deletePlaylist,
+                          allCoverIds = remember(tracks, recent) {
+                              (recent.map { it.id } + tracks.orEmpty().map { it.id }).distinct().take(4)
+                          },
+                          onStartJam = {
+                              viewModel.castOpen.value = true
+                              viewModel.cast.prepareJam()
+                          },
                       )
                       HomeView.Favorites -> PlaylistDetail(
                           favorites,
@@ -414,7 +552,7 @@ class MainActivity : ComponentActivity() {
                           title = stringResource(R.string.favorites),
                           editable = false,
                           empty = stringResource(R.string.favorites_empty),
-                          icon = { FavoritesIcon() },
+                          icon = { FavoritesHero() },
                       )
                       HomeView.All -> LibraryScreen(
                             tracks = visibleTracks,
@@ -432,10 +570,13 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onClearFilter = { viewModel.filter.value = null },
+                            library = tracks,
+                            onPickFilter = { viewModel.filter.value = it },
                             query = query,
                             onQueryChange = { viewModel.query.value = it },
                             onShufflePlay = viewModel::shufflePlay,
                         )
+                      }
                       }
                       }
 
@@ -472,6 +613,7 @@ class MainActivity : ComponentActivity() {
                             onDelete = viewModel::deletePlaylist,
                             onAddTracks = viewModel::addTracks,
                             onArrange = viewModel::arrangePlaylists,
+                            onSendPlaylist = { p, list -> share.pick(io.github.maelmbange.thighhigh.share.SendRequest(list, playlist = p.name)) },
                         )
                     }
                     Tab.Download -> DownloadScreen(
@@ -492,14 +634,48 @@ class MainActivity : ComponentActivity() {
                 }
               }
             }
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottomPad + 32.dp)
+                    .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Transparent, 0.45f to MaterialTheme.colorScheme.background)),
+            )
+            // Sending by swipe and receiving: a snackbar above the mini player, never modal.
+            AnimatedVisibility(
+                visible = shareSnack != null,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPad + 8.dp),
+                enter = slideInVertically { it / 2 } + fadeIn(),
+                exit = slideOutVertically { it / 2 } + fadeOut(),
+            ) {
+                var last by remember { mutableStateOf<io.github.maelmbange.thighhigh.share.ShareSnack?>(null) }
+                shareSnack?.let { last = it }
+                last?.let { snack ->
+                    io.github.maelmbange.thighhigh.ui.ShareSnackbar(snack, onAction = { action ->
+                        when (action) {
+                            io.github.maelmbange.thighhigh.share.ShareSnack.Action.CancelSend -> share.cancelQuickSend()
+                            io.github.maelmbange.thighhigh.share.ShareSnack.Action.CancelReceive -> share.cancelReceive()
+                            io.github.maelmbange.thighhigh.share.ShareSnack.Action.See -> share.seeReceived()
+                        }
+                    })
+                }
+            }
+            }
+            }
         }
 
-        if (settingsOpen) {
-            SettingsSheet(
-                pulseSource = pulseSource,
-                onPulseSource = viewModel::setPulseSource,
-                onDismiss = { settingsOpen = false },
-            )
+        }
+
+        // Selection mode: its own bar over the page's, and "Envoyer vers… (N)".
+        if (selection.active) {
+            BackHandler { selection.clear() }
+            Box(Modifier.fillMaxSize()) {
+                io.github.maelmbange.thighhigh.ui.SelectionBar(selection)
+                io.github.maelmbange.thighhigh.ui.SelectionSendButton(
+                    selection.ids.size,
+                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
+                ) {
+                    share.pick(io.github.maelmbange.thighhigh.share.SendRequest(selection.tracks(), selection = true))
+                    selection.clear()
+                }
+            }
         }
 
         if (filterSheetOpen) {
@@ -523,6 +699,9 @@ class MainActivity : ComponentActivity() {
                 onAddToPlaylist = { viewModel.addToPlaylist(it, track) },
                 onCreatePlaylist = { viewModel.createPlaylist(it, with = track) },
                 onRemoveFromPlaylist = { from?.let { viewModel.removeFromPlaylist(it, track) } },
+                onUseAsTheme = { viewModel.useAsTheme(track) },
+                nowPlaying = current?.title?.takeIf { current.id != track.id },
+                onSend = { share.pick(io.github.maelmbange.thighhigh.share.SendRequest(listOf(track))) },
                 onDismiss = { actionTrack = null },
             )
         }
@@ -549,7 +728,7 @@ class MainActivity : ComponentActivity() {
                     onMinimize = { viewModel.playerOpen.value = false },
                     onTogglePlay = viewModel::togglePlayPause,
                     onNext = { viewModel.next() },
-                    onPrevious = { viewModel.previous() },
+                    onPrevious = { viewModel.skipPrevious() },
                     onSkipPrevious = { viewModel.skipPrevious() },
                     onCycleRepeat = viewModel::cycleRepeat,
                     onToggleShuffle = viewModel::toggleShuffle,
@@ -571,7 +750,112 @@ class MainActivity : ComponentActivity() {
         }
 
         // The broadcast screen slides over everything, the player included.
-        CastOverlay(viewModel, castOpen, castUi, castNotice, hasTrack = current != null, pulseSource = pulseSource)
+        CastOverlay(viewModel, castOpen, castUi, castNotice, hasTrack = current != null, pulseSource = pulseSource, now = current, nowCover = cover.bitmap.takeIf { current != null && cover.trackId == current.id })
+
+        // Settings is a full page sliding in from the right, over everything.
+        AnimatedVisibility(
+            visible = settingsOpen,
+            enter = slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+            exit = slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(260)),
+        ) {
+            BackHandler { settingsOpen = false }
+            val seekStyle by viewModel.seekStyle.collectAsStateWithLifecycle()
+            val themeFixed by viewModel.themeFixed.collectAsStateWithLifecycle()
+            val themeTrack by viewModel.themeTrack.collectAsStateWithLifecycle()
+            val backdrop by viewModel.backdrop.collectAsStateWithLifecycle()
+            SettingsScreen(
+                pulseSource = pulseSource,
+                onPulseSource = viewModel::setPulseSource,
+                seekStyle = seekStyle,
+                onSeekStyle = viewModel::setSeekStyle,
+                themeFixed = themeFixed,
+                themeTrack = themeTrack,
+                onThemeFixed = viewModel::setThemeFixed,
+                backdrop = backdrop,
+                onBackdrop = viewModel::setBackdrop,
+                deviceName = viewModel.cast.deviceName,
+                onBack = { settingsOpen = false },
+                onUiStyle = viewModel::setUiStyle,
+                onPaperGrain = viewModel::setPaperGrain,
+                onBrushStrength = viewModel::setBrushStrength,
+                onUiMode = viewModel::setUiMode,
+                pairedDevices = shareDevices.size,
+                onOpenDevices = { devicesOpen = true },
+            )
+        }
+
+        // Paramètres › Appareils, sliding in over the settings.
+        AnimatedVisibility(
+            visible = settingsOpen && devicesOpen,
+            enter = slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200)),
+            exit = slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(260)),
+        ) {
+            BackHandler { devicesOpen = false }
+            io.github.maelmbange.thighhigh.ui.DevicesPage(
+                receiving = receiving,
+                devices = shareDevices,
+                nearby = nearby,
+                defaultId = defaultDevice,
+                onReceiving = share::setReceiving,
+                onShowCode = share::openPairing,
+                onAutoAccept = share::setAutoAccept,
+                onDefault = { share.setDefault(if (it.shortId == defaultDevice) null else it.shortId) },
+                onForget = share::forget,
+                onPair = share::pairWays,
+                onBack = { devicesOpen = false },
+            )
+        }
+
+        // Sharing: sending, pairing mode, requests and transfers from other devices.
+        sendUi?.let { ui ->
+            io.github.maelmbange.thighhigh.ui.SendSheet(
+                ui = ui,
+                devices = remember(nearby, shareDevices) { share.pairedNearby(nearby, shareDevices) },
+                defaultId = defaultDevice,
+                onPick = share::sendTo,
+                onOpenDevices = {
+                    share.cancelSend()
+                    settingsOpen = true
+                    devicesOpen = true
+                },
+                onDismiss = share::cancelSend,
+            )
+        }
+        pairUi?.let { ui ->
+            io.github.maelmbange.thighhigh.ui.PairSheet(
+                ui = ui,
+                onRequest = share::requestPairing,
+                onHaveCode = share::pairWithCode,
+                onConfirm = share::confirmPairing,
+                onSubmitCode = share::submitPairCode,
+                onDismiss = share::cancelPair,
+            )
+        }
+        pairRequest?.let { ask ->
+            io.github.maelmbange.thighhigh.ui.PairRequestDialog(ask) { accept -> share.answer(ask.id, accept, false) }
+        }
+        receiveUi?.let { ui ->
+            io.github.maelmbange.thighhigh.ui.ReceiveSheet(
+                ui = ui,
+                onCancel = share::cancelReceive,
+                onClose = share::dismissReceive,
+                onSeePlaylist = { id ->
+                    share.dismissReceive()
+                    settingsOpen = false
+                    viewModel.playerOpen.value = false
+                    viewModel.openPlaylistId.value = id
+                    viewModel.playlistFromHome.value = false
+                    viewModel.tab.value = Tab.Playlists
+                },
+            )
+        }
+        pairingUi?.let { io.github.maelmbange.thighhigh.ui.PairingDialog(it, share.deviceName, onCancel = share::closePairing) }
+        sharePrompt?.let { offer ->
+            io.github.maelmbange.thighhigh.ui.RequestDialog(offer) { accept, always -> share.answer(offer.id, accept, always) }
+        }
+        relayPrompt?.let { ask ->
+            io.github.maelmbange.thighhigh.ui.RelayDialog(ask) { accept, always -> share.answer(ask.id, accept, always) }
+        }
     }
 
     @Composable
@@ -582,9 +866,12 @@ class MainActivity : ComponentActivity() {
         notice: io.github.maelmbange.thighhigh.cast.CastNotice?,
         hasTrack: Boolean,
         pulseSource: io.github.maelmbange.thighhigh.playback.PulseSource,
+        now: Track? = null,
+        nowCover: android.graphics.Bitmap? = null,
     ) {
         val cast = viewModel.cast
         val radios by cast.radioOptions.collectAsStateWithLifecycle()
+        val library = viewModel.tracks.collectAsStateWithLifecycle().value.orEmpty()
         AnimatedVisibility(
             visible = open,
             enter = slideInVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(tween(200)),
@@ -630,6 +917,15 @@ class MainActivity : ComponentActivity() {
                 radios = radios,
                 onSetRadio = cast::setRadio,
                 onTune = { cast.clearNotice(); cast.tune(it) },
+                onJam = { cast.clearNotice(); cast.prepareJam() },
+                library = library,
+                onJamAdd = { cast.clearNotice(); cast.jamAdd(it) },
+                onJamRemove = cast::jamRemove,
+                onJamSkip = cast::jamSkip,
+                onJamPause = cast::jamTogglePause,
+                deviceName = cast.deviceName,
+                now = now,
+                nowCover = nowCover,
             )
         }
     }

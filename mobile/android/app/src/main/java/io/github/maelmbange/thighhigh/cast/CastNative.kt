@@ -70,18 +70,40 @@ object CastNative {
     @JvmStatic external fun clientClose(handle: Long)
     @JvmStatic external fun clientFree(handle: Long)
 
+    /** A jam's pool, the entry playing first: see the Rust `clientPool`. */
+    @JvmStatic external fun clientPool(handle: Long): String
+
+    // Jam, host side: the broadcast becomes a jam, guests' files go to [dir].
+    @JvmStatic external fun serverStartJam(handle: Long, dir: String)
+    /** One of this phone's tracks, found again by [key] (its URI). 0 when the pool is full. */
+    @JvmStatic external fun serverJamAddLocal(handle: Long, title: String, artist: String?, album: String?, durationMs: Long, key: String): Int
+    @JvmStatic external fun serverJamRemove(handle: Long, id: Int): Boolean
+    @JvmStatic external fun serverJamSetNow(handle: Long, id: Int)
+    /** One entry per line: id, ready, duration, L+key or F+path, added by, title, artist, album (tab apart). */
+    @JvmStatic external fun serverJamItems(handle: Long): String
+    @JvmStatic external fun serverJamCover(handle: Long, id: Int): ByteArray?
+
+    // Jam, guest side: a second connection to add or take off tracks. Blocking; errors as "kind|message".
+    @JvmStatic external fun jamConnect(dir: String, host: String, port: Int, name: String): Long
+    /** Sends the file read from [fd] (taken over and closed), [size] bytes. Returns the entry. */
+    @JvmStatic external fun jamAdd(handle: Long, title: String, artist: String?, album: String?, durationMs: Long, cover: ByteArray?, fd: Int, size: Long): Int
+    @JvmStatic external fun jamRemove(handle: Long, entry: Int)
+    @JvmStatic external fun jamClose(handle: Long)
+    @JvmStatic external fun jamFree(handle: Long)
+
     const val ENDED = -1
     const val TRACK = -2
     const val STATE = -3
     const val FAILED = -4
     const val CHANNELS = -5
+    const val POOL = -6
 
     /** The channel of what the broadcaster itself plays. */
     const val LIVE = 0
 
     /** Same as `thigh_high_cast::SERVICE_TYPE` and `wire::PROTOCOL`. */
     const val SERVICE_TYPE = "_thighhigh._tcp"
-    const val PROTOCOL = "3"
+    const val PROTOCOL = "4"
 
     /** The kind of a thrown or reported error: "wrong_code", "code_changed", "full", "protocol", "io". */
     fun errorKind(message: String?): String = message?.substringBefore('|', "io") ?: "io"

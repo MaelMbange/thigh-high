@@ -1,6 +1,8 @@
 package io.github.maelmbange.thighhigh
 
 import io.github.maelmbange.thighhigh.playback.PulseSource
+import io.github.maelmbange.thighhigh.playback.SeekStyle
+import androidx.compose.ui.graphics.toArgb
 import io.github.maelmbange.thighhigh.download.DownloadJob
 import android.app.Application
 import android.content.ComponentName
@@ -114,6 +116,25 @@ private const val QUEUE_SETTLE_MS = 700L
 /** Settings key: the instrument the player's pulse follows. */
 private const val PULSE_SOURCE = "pulse_source"
 
+/** Settings keys: the seek bar style, and the fixed theme (on/off, its track and colors). */
+private const val SEEK_STYLE = "seek_style"
+private const val THEME_FIXED = "theme_fixed"
+private const val BACKDROP_ON = "backdrop_on"
+private const val UI_STYLE = "ui_style"
+private const val UI_MODE = "ui_mode"
+private const val PAPER_GRAIN = "paper_grain"
+private const val BRUSH_STRENGTH = "brush_strength"
+private const val BACKDROP_MOTION = "backdrop_motion"
+private const val BACKDROP_INTENSITY = "backdrop_intensity"
+private const val THEME_TRACK_ID = "theme_track_id"
+private const val THEME_TRACK_TITLE = "theme_track_title"
+private const val THEME_PRIMARY = "theme_primary"
+private const val THEME_SECONDARY = "theme_secondary"
+private const val THEME_TERTIARY = "theme_tertiary"
+
+/** The track whose cover colors the whole app when the theme is fixed. */
+data class ThemeTrack(val trackId: Long, val title: String, val palette: CoverPalette)
+
 class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val _tracks = MutableStateFlow<List<Track>?>(null)
     /** `null` until the first scan finishes. */
@@ -153,6 +174,116 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun setPulseSource(source: PulseSource) {
         _pulseSource.value = source
         settings.edit().putString(PULSE_SOURCE, source.name).apply()
+    }
+
+    private val _seekStyle = MutableStateFlow(
+        SeekStyle.entries.firstOrNull { it.name == settings.getString(SEEK_STYLE, null) } ?: SeekStyle.Waveform
+    )
+    /** How the seek bar's bars move: waveform slices or frequency bands (Settings). */
+    val seekStyle: StateFlow<SeekStyle> = _seekStyle.asStateFlow()
+
+    fun setSeekStyle(style: SeekStyle) {
+        _seekStyle.value = style
+        settings.edit().putString(SEEK_STYLE, style.name).apply()
+    }
+
+    private val _themeTrack = MutableStateFlow(readThemeTrack())
+    /** The track picked as the app's theme, with its colors; kept even if the file goes. */
+    val themeTrack: StateFlow<ThemeTrack?> = _themeTrack.asStateFlow()
+
+    private val _themeFixed = MutableStateFlow(settings.getBoolean(THEME_FIXED, false) && _themeTrack.value != null)
+    /** True: the colors of [themeTrack] everywhere. False: the colors follow the track that plays. */
+    val themeFixed: StateFlow<Boolean> = _themeFixed.asStateFlow()
+
+    fun setThemeFixed(fixed: Boolean) {
+        val value = fixed && _themeTrack.value != null
+        _themeFixed.value = value
+        settings.edit().putBoolean(THEME_FIXED, value).apply()
+    }
+
+    init {
+        // The app's style lives in Painterly (snapshot state read by every screen).
+        io.github.maelmbange.thighhigh.ui.Painterly.style =
+            io.github.maelmbange.thighhigh.ui.UiStyle.entries.firstOrNull { it.name == settings.getString(UI_STYLE, null) }
+                ?: io.github.maelmbange.thighhigh.ui.UiStyle.Classic
+        io.github.maelmbange.thighhigh.ui.Painterly.mode =
+            io.github.maelmbange.thighhigh.ui.UiMode.entries.firstOrNull { it.name == settings.getString(UI_MODE, null) }
+                ?: io.github.maelmbange.thighhigh.ui.UiMode.System
+        io.github.maelmbange.thighhigh.ui.Painterly.grain = settings.getBoolean(PAPER_GRAIN, true)
+        io.github.maelmbange.thighhigh.ui.Painterly.strength =
+            settings.getFloat(BRUSH_STRENGTH, io.github.maelmbange.thighhigh.ui.Painterly.DEFAULT_STRENGTH)
+    }
+
+    /** Classic (dark) or painterly (hand-painted, light) look, from Settings. */
+    fun setUiStyle(style: io.github.maelmbange.thighhigh.ui.UiStyle) {
+        io.github.maelmbange.thighhigh.ui.Painterly.style = style
+        settings.edit().putString(UI_STYLE, style.name).apply()
+    }
+
+    /** Light, dark or following the phone, for both styles. */
+    fun setUiMode(mode: io.github.maelmbange.thighhigh.ui.UiMode) {
+        io.github.maelmbange.thighhigh.ui.Painterly.mode = mode
+        settings.edit().putString(UI_MODE, mode.name).apply()
+    }
+
+    fun setPaperGrain(on: Boolean) {
+        io.github.maelmbange.thighhigh.ui.Painterly.grain = on
+        settings.edit().putBoolean(PAPER_GRAIN, on).apply()
+    }
+
+    fun setBrushStrength(value: Float) {
+        io.github.maelmbange.thighhigh.ui.Painterly.strength = value
+        settings.edit().putFloat(BRUSH_STRENGTH, value).apply()
+    }
+
+    private val _backdrop = MutableStateFlow(
+        io.github.maelmbange.thighhigh.ui.Backdrop(
+            enabled = settings.getBoolean(BACKDROP_ON, true),
+            motion = io.github.maelmbange.thighhigh.ui.CoverMotion.entries.firstOrNull { it.name == settings.getString(BACKDROP_MOTION, null) }
+                ?: io.github.maelmbange.thighhigh.ui.CoverMotion.Drift,
+            intensity = settings.getFloat(BACKDROP_INTENSITY, io.github.maelmbange.thighhigh.ui.Backdrop.DEFAULT_INTENSITY),
+        ),
+    )
+    /** The blurred cover behind the player (Settings). */
+    val backdrop: StateFlow<io.github.maelmbange.thighhigh.ui.Backdrop> = _backdrop.asStateFlow()
+
+    fun setBackdrop(value: io.github.maelmbange.thighhigh.ui.Backdrop) {
+        _backdrop.value = value
+        settings.edit()
+            .putBoolean(BACKDROP_ON, value.enabled)
+            .putString(BACKDROP_MOTION, value.motion.name)
+            .putFloat(BACKDROP_INTENSITY, value.intensity)
+            .apply()
+    }
+
+    /** Takes [track]'s cover colors as the app's theme, and switches to the fixed theme. */
+    fun useAsTheme(track: Track) {
+        viewModelScope.launch {
+            val palette = coverOf(track.id)?.palette ?: CoverPalette.Default
+            val picked = ThemeTrack(track.id, track.title, palette)
+            _themeTrack.value = picked
+            settings.edit()
+                .putLong(THEME_TRACK_ID, picked.trackId)
+                .putString(THEME_TRACK_TITLE, picked.title)
+                .putInt(THEME_PRIMARY, palette.primary.toArgb())
+                .putInt(THEME_SECONDARY, palette.secondary.toArgb())
+                .putInt(THEME_TERTIARY, palette.tertiary.toArgb())
+                .apply()
+            setThemeFixed(true)
+        }
+    }
+
+    private fun readThemeTrack(): ThemeTrack? {
+        if (!settings.contains(THEME_TRACK_ID)) return null
+        return ThemeTrack(
+            settings.getLong(THEME_TRACK_ID, 0L),
+            settings.getString(THEME_TRACK_TITLE, null).orEmpty(),
+            CoverPalette(
+                androidx.compose.ui.graphics.Color(settings.getInt(THEME_PRIMARY, 0)),
+                androidx.compose.ui.graphics.Color(settings.getInt(THEME_SECONDARY, 0)),
+                androidx.compose.ui.graphics.Color(settings.getInt(THEME_TERTIARY, 0)),
+            ),
+        )
     }
 
     val downloader = getApplication<ThighHighApp>().downloader
@@ -251,6 +382,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** Whether the broadcast screen is shown. */
     val castOpen = MutableStateFlow(false)
 
+    /** Sharing tracks with paired devices (Envoyer vers…, Appareils). */
+    val share = getApplication<ThighHighApp>().share
+
     /** Starts broadcasting what plays, from the track playing now. */
     fun startBroadcast() {
         val id = playback.value.currentId
@@ -278,6 +412,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         downloader.autoUpdate()
         // A finished download shows up in the list right away.
         viewModelScope.launch { downloader.added.collect { refresh() } }
+        // Paired devices can send tracks while the app lives; they need the library to skip duplicates.
+        share.start()
+        viewModelScope.launch { _tracks.collect { it?.let(share::setLibrary) } }
         viewModelScope.launch { genreScanner.changed.collect { refresh() } }
         viewModelScope.launch {
             playback.map { it.currentId }.distinctUntilChanged().collect { loadCover(it) }
@@ -308,7 +445,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         // Listeners hear the new track's title, cover and lyrics as it starts.
         viewModelScope.launch {
             combine(_cover, _tracks) { cover, tracks -> cover to tracks }.collect { (cover, tracks) ->
-                if (cast.ui.value !is io.github.maelmbange.thighhigh.cast.CastUi.Broadcasting) return@collect
+                val ui = cast.ui.value as? io.github.maelmbange.thighhigh.cast.CastUi.Broadcasting ?: return@collect
+                // A jam sends the pool's tracks, not what this player plays.
+                if (ui.jam) return@collect
                 val id = playback.value.currentId ?: return@collect
                 if (cover.trackId != id) return@collect
                 cast.setTrack(tracks?.firstOrNull { it.id == id }, cover.bitmap)
@@ -326,10 +465,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
         }
-        // Playing our own music again ends listening to someone else's.
+        // Listening to someone else ends only when music is picked here (see
+        // [startLocal]): if our player starts on its own meanwhile (a headset or
+        // the system resuming it, as could happen between two tracks heard),
+        // it is paused again rather than cutting the broadcast.
         viewModelScope.launch {
             playback.map { it.isPlaying }.distinctUntilChanged().collect { playing ->
-                if (playing && cast.isListening) cast.stopListening()
+                if (playing && (cast.isListening || cast.jamPlaying)) controller?.pause()
             }
         }
         viewModelScope.launch {
@@ -419,7 +561,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         c.shuffleModeEnabled = false
         c.setMediaItems(list.map { it.toMediaItem() }, list.indexOf(track).coerceAtLeast(0), 0L)
         c.prepare()
-        c.play()
+        startLocal(c)
     }
 
     /** Plays the list shown in a random order, from a random track. */
@@ -435,7 +577,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         c.shuffleModeEnabled = true
         c.setMediaItems(list.map { it.toMediaItem() }, list.indices.random(), 0L)
         c.prepare()
-        c.play()
+        startLocal(c)
     }
 
     /** Puts [track] right after the one playing. */
@@ -451,7 +593,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             queueSource = null
             c.setMediaItem(track.toMediaItem())
             c.prepare()
-            c.play()
+            startLocal(c)
             return
         }
         val index = if (next) c.currentMediaItemIndex + 1 else c.mediaItemCount
@@ -473,9 +615,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         // Shown gone at once, and kept so: the controller's guess of the new
         // queue and the service's answer arrive one after the other and could
         // show the track again for a frame.
-        val expected = _upNext.value.filterNot { it.index == index }
+        // A track already heard can go too (it would come back with the loop);
+        // it leaves the queue only, never its playlist.
+        fun without(list: List<QueueEntry>) = list.filterNot { it.index == index }
             .map { if (it.index > index) it.copy(index = it.index - 1) else it }
-        _upNext.value = expected
+        _upNext.value = without(_upNext.value)
+        _history.value = without(_history.value)
         // The queue shown is frozen while the change settles: the service can
         // pass through a state where the order is briefly another one, which
         // drew the list wrong for a frame.
@@ -639,6 +784,14 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     /** After [stop] the player is idle and must be prepared again. */
     private fun resume(c: Player) {
         if (c.playbackState == Player.STATE_IDLE) c.prepare()
+        startLocal(c)
+    }
+
+    /** Our own music, picked here, takes over from a broadcast being heard. */
+    private fun startLocal(c: Player) {
+        if (cast.isListening) cast.stopListening()
+        // Hosting a jam: it waits while our own music plays.
+        cast.pauseJam()
         c.play()
     }
 

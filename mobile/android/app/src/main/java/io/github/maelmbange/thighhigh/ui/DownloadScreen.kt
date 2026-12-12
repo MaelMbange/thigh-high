@@ -1,5 +1,17 @@
 package io.github.maelmbange.thighhigh.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -77,62 +89,139 @@ fun DownloadScreen(
             url = ""
         }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        OutlinedTextField(
-            value = url,
-            onValueChange = { url = it },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            label = { Text(stringResource(R.string.download_url)) },
-            supportingText = if (links.size > 1) {
-                { Text(pluralStringResource(R.plurals.download_links, links.size, links.size)) }
+    val pasteNow: () -> Unit = {
+        clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { pasted ->
+            // Pasting into an empty field starts right away; otherwise it adds a line.
+            if (url.isBlank()) {
+                val found = parseLinks(pasted)
+                if (found.isNotEmpty()) found.forEach(onDownload) else url = pasted
             } else {
-                null
-            },
-            maxLines = 6,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            trailingIcon = {
-                IconButton(onClick = {
-                    // Pasting adds to what is already there, on a new line.
-                    clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { pasted ->
-                        url = if (url.isBlank()) pasted else url.trimEnd() + "\n" + pasted
+                url = url.trimEnd() + "\n" + pasted
+            }
+        }
+    }
+    // A finished download still asking "replace the old one?" stays a full card.
+    val done = jobs.filter { it.status == DownloadStatus.Done && it.similar == null }
+    val running = jobs - done.toSet()
+    LazyColumn(
+        Modifier.fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = LocalBottomPad.current + 8.dp),
+    ) {
+        item(key = "field") {
+            // One field and one button: "Coller" pastes and starts, or "Télécharger" what was typed.
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp).clip(appShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text(stringResource(R.string.download_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(Icons.Default.Link, null, tint = TextColors.info) },
+                    supportingText = if (links.size > 1) {
+                        { Text(pluralStringResource(R.plurals.download_links, links.size, links.size)) }
+                    } else {
+                        null
+                    },
+                    maxLines = 6,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                )
+                if (links.isNotEmpty()) {
+                    Button(onClick = submit) {
+                        Icon(Icons.Default.Download, null, Modifier.size(18.dp))
+                        Text(
+                            if (links.size > 1) stringResource(R.string.download_many, links.size) else stringResource(R.string.download),
+                            Modifier.padding(start = 6.dp),
+                        )
                     }
-                }) {
-                    Icon(Icons.Default.ContentPaste, stringResource(R.string.paste))
+                } else {
+                    FilledTonalButton(onClick = pasteNow) {
+                        Icon(Icons.Default.ContentPaste, null, Modifier.size(18.dp))
+                        Text(stringResource(R.string.paste), Modifier.padding(start = 6.dp))
+                    }
                 }
-            },
-        )
-        Button(
-            onClick = submit,
-            enabled = links.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        ) {
-            Icon(Icons.Default.Download, null)
-            Text(
-                if (links.size > 1) stringResource(R.string.download_many, links.size) else stringResource(R.string.download),
-                Modifier.padding(start = 8.dp),
-            )
+            }
         }
-        YtDlpRow(ytdlp, onUpdateYtDlp)
+        item(key = "ytdlp") { YtDlpRow(ytdlp, onUpdateYtDlp) }
         if (jobs.isEmpty()) {
-            Text(
-                stringResource(R.string.download_hint),
-                Modifier.padding(top = 16.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(jobs, key = { it.id }) { job ->
-                JobCard(
-                    job,
-                    onCancel = { onCancel(job.id) },
-                    onDismiss = { onDismiss(job.id) },
-                    onDownloadAnyway = { onDownloadAnyway(job.id) },
-                    onKeepBoth = { onKeepBoth(job.id) },
-                    onReplaceOld = { onReplaceOld(job) },
+            item(key = "hint") {
+                Text(
+                    stringResource(R.string.download_hint),
+                    Modifier.padding(top = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
+        if (running.isNotEmpty()) {
+            item(key = "runningTitle") { GroupTitle(stringResource(R.string.download_running, running.size)) }
+            items(running, key = { it.id }) { job ->
+                Box(Modifier.animateItem()) {
+                    JobCard(
+                        job,
+                        onCancel = { onCancel(job.id) },
+                        onDismiss = { onDismiss(job.id) },
+                        onDownloadAnyway = { onDownloadAnyway(job.id) },
+                        onKeepBoth = { onKeepBoth(job.id) },
+                        onReplaceOld = { onReplaceOld(job) },
+                    )
+                }
+            }
+        }
+        if (done.isNotEmpty()) {
+            item(key = "doneTitle") {
+                GroupTitle(stringResource(R.string.download_finished)) {
+                    TextButton(onClick = { done.forEach { onDismiss(it.id) } }) { Text(stringResource(R.string.download_clear)) }
+                }
+            }
+            items(done, key = { it.id }) { job ->
+                Box(Modifier.animateItem()) { DoneRow(job) { onDismiss(job.id) } }
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun GroupTitle(text: String, action: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 12.dp).height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        action()
+    }
+}
+
+/** A finished download: its cover, title and "Ajouté à la bibliothèque". */
+@Composable
+private fun DoneRow(job: DownloadJob, onDismiss: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(appShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(start = 10.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TrackThumb(job.trackId, size = 40.dp)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(job.title ?: job.url, maxLines = 1, overflow = TextOverflow.Ellipsis, color = TextColors.title)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.CheckCircle, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    stringResource(if (job.replaced) R.string.download_replaced else R.string.download_done),
+                    Modifier.padding(start = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextColors.info,
+                )
+            }
+        }
+        IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.dismiss), tint = TextColors.info) }
     }
 }
 
@@ -141,7 +230,7 @@ fun DownloadScreen(
 private fun YtDlpRow(state: YtDlpState, onUpdate: () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(12.dp),
+        shape = appShape(12.dp),
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
     ) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -14,6 +14,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import kotlin.math.abs
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -49,51 +52,33 @@ import kotlin.math.roundToInt
 data class NavItem(val icon: ImageVector, val label: String)
 
 /**
- * The bottom bar: a floating rounded bar whose highlight is a pill gliding
- * under the tabs. The pill follows the pages as they slide ([position], the
- * page shown with its fraction), so a swipe between tabs drags it along
- * with the finger. The tab under it shows its name next to its icon; the
- * others keep only their icon. A tab pops a little when it is picked.
+ * The bottom bar, Material 3 style: full width, an icon over its label for
+ * each tab, the tab shown in a pill of the accent color. The pill follows
+ * the pages while they slide ([position], the page shown with its
+ * fraction), fading from one tab to the next; a tab pops a little when picked.
  */
 @Composable
 fun NavBar(items: List<NavItem>, position: () -> Float, onSelect: (Int) -> Unit) {
     val selected by remember { derivedStateOf { position().roundToInt() } }
-    val accent = MaterialTheme.colorScheme.primary
-    Box(
+    Row(
         Modifier
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
             .fillMaxWidth()
-            .height(64.dp)
-            .shadow(12.dp, RoundedCornerShape(32.dp))
-            .clip(RoundedCornerShape(32.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            // Tinted by the cover like the top bar, down behind the system buttons.
+            .background(barTint())
+            .navigationBarsPadding()
+            .height(80.dp),
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight().padding(6.dp)) {
-            val slot = maxWidth / items.size
-            val slotPx = with(LocalDensity.current) { slot.toPx() }
-            // The highlight, moved in the layout phase only: following the pages costs no recomposition.
-            Box(
-                Modifier
-                    .offset { IntOffset((position() * slotPx).roundToInt(), 0) }
-                    .width(slot)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(accent.copy(alpha = 0.22f)),
-            )
-            Row(Modifier.fillMaxWidth().fillMaxHeight()) {
-                items.forEachIndexed { i, item ->
-                    NavTab(item, i == selected, Modifier.weight(1f)) { onSelect(i) }
-                }
-            }
+        items.forEachIndexed { i, item ->
+            NavTab(item, i, i == selected, position, Modifier.weight(1f)) { onSelect(i) }
         }
     }
 }
 
 @Composable
-private fun NavTab(item: NavItem, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun NavTab(item: NavItem, index: Int, selected: Boolean, position: () -> Float, modifier: Modifier, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
     val tint by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary else TextColors.info,
+        if (selected) accent else TextColors.info,
         tween(250),
         label = "tab tint",
     )
@@ -104,35 +89,39 @@ private fun NavTab(item: NavItem, selected: Boolean, modifier: Modifier, onClick
             pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium))
         }
     }
-    Box(
+    Column(
         modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(26.dp))
-            // The pill is the feedback: no ripple on top of it.
             .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab, onClick = onClick),
-        contentAlignment = Alignment.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                item.icon,
-                contentDescription = if (selected) null else item.label,
-                tint = tint,
-                modifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value },
-            )
-            AnimatedVisibility(
-                selected,
-                enter = expandHorizontally(tween(260)) + fadeIn(tween(260, delayMillis = 60)),
-                exit = shrinkHorizontally(tween(200)) + fadeOut(tween(120)),
-            ) {
-                Text(
-                    item.label,
-                    Modifier.padding(start = 8.dp),
-                    color = tint,
-                    fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                )
-            }
-        }
+        Box(
+            Modifier
+                .width(64.dp)
+                .height(32.dp)
+                .graphicsLayer {
+                    // Full under the tab shown, fading as the pages slide away from it.
+                    val near = (1f - abs(position() - index)).coerceIn(0f, 1f)
+                    alpha = near
+                    scaleX = 0.6f + 0.4f * near
+                }
+                .clip(appShape(16.dp))
+                .background(if (Painterly.on) MaterialTheme.colorScheme.primaryContainer else accent.copy(alpha = 0.24f)),
+        )
+        Icon(
+            item.icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.offset(y = (-28).dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+        )
+        Text(
+            item.label,
+            Modifier.offset(y = (-18).dp),
+            color = tint,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+        )
     }
 }

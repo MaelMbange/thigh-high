@@ -6,10 +6,11 @@ edition.workspace = true
 
 [features]
 # mDNS discovery in Rust, for the terminal app. Android uses its own NsdManager.
-mdns = ["dep:mdns-sd"]
+mdns = ["dep:mdns-sd", "dep:if-addrs"]
 
 [dependencies]
 mdns-sd = { version = "0.21", optional = true }
+if-addrs = { version = "0.15", optional = true }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }

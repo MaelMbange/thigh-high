@@ -86,7 +86,8 @@ fn embedded_lyrics(path: &Path) -> Option<String> {
 pub enum Cast {
     /// Choosing between broadcasting and listening.
     Menu {
-        listen: bool,
+        /// The highlighted choice: one of `app::MENU_*`.
+        choice: u8,
     },
     Broadcasting(Broadcast),
     Browsing(Browse),
@@ -310,9 +311,9 @@ pub fn connect(
     error: Option<String>,
     channel: u32,
 ) -> Cast {
-    let addr: SocketAddr = found.addr;
+    let addrs: Vec<SocketAddr> = found.addrs.clone();
     thread::spawn(move || {
-        let result = client::connect(&data_dir(), addr, &device_name(), channel);
+        let result = client::connect_any(&data_dir(), &addrs, &device_name(), channel);
         let _ = events.send(AppEvent::Cast(CastEvent::Connected(Box::new(result))));
     });
     Cast::Connecting {
@@ -427,6 +428,9 @@ fn receive(
                 live,
                 radios,
             }) => send(CastEvent::Channels(number, current, live, radios)),
+            // A jam heard from the terminal: the music plays, the pool is
+            // only edited from the phone app.
+            Ok(Event::Pool { .. }) => {}
             Ok(Event::Ended) => {
                 send(CastEvent::Ended(number, None));
                 return;
@@ -607,6 +611,7 @@ mod tests {
         let found = Found {
             name: "PC".into(),
             addr,
+            addrs: vec![addr],
             id: server.short_id(),
             open: true,
             compatible: true,

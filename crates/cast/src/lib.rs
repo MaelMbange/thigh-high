@@ -10,8 +10,10 @@
 //!   and the lyrics. No file, no library, and no way to ask for either.
 
 mod identity;
+pub mod jam;
 pub mod lyrics;
 mod pairing;
+pub mod share;
 mod tls;
 pub mod wire;
 
@@ -23,8 +25,9 @@ pub mod discovery;
 
 pub use client::{Connected, Event, Pending, Session};
 pub use identity::{Identity, Paired};
+pub use jam::{JamItem, JamSource};
 pub use server::Server;
-pub use wire::{LIVE, Radio, TrackInfo};
+pub use wire::{JAM_CONTROL, LIVE, PoolEntry, Radio, TrackInfo};
 
 /// The DNS-SD service type both apps announce and browse.
 pub const SERVICE_TYPE: &str = "_thighhigh._tcp";
@@ -37,6 +40,8 @@ pub mod txt {
     pub const ID: &str = "id";
     /// "1" when no code is needed.
     pub const OPEN: &str = "open";
+    /// "1" when the broadcast is a jam: listeners can add tracks.
+    pub const JAM: &str = "jam";
 }
 
 #[cfg(test)]

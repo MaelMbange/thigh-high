@@ -455,3 +455,99 @@ fn listeners_are_counted_per_channel() {
     assert_eq!(counts(&mut first), (1, 0));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The next pool sent, past audio, states and counts.
+fn next_pool(session: &mut Session) -> (u32, Vec<crate::wire::PoolEntry>) {
+    loop {
+        match session.receive().unwrap() {
+            Event::Pool { now, entries } => return (now, entries),
+            Event::Ended => panic!("ended"),
+            _ => continue,
+        }
+    }
+}
+
+#[test]
+fn jam_guests_add_and_remove_tracks() {
+    use crate::client::JamControl;
+    use crate::jam::JamSource;
+    let dir = temp_dir("jam");
+    let server = Server::start(&dir.join("host"), "Hôte", true).unwrap();
+    server.start_jam(&dir.join("pool")).unwrap();
+    let local = server
+        .jam_add_local("Mien", "Moi", "", 1000, "content://1".into())
+        .unwrap();
+
+    let mut guest =
+        ready(client::connect(&dir.join("guest"), addr(&server), "Invité", LIVE).unwrap());
+    let (_, entries) = next_pool(&mut guest);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].added_by, "Hôte");
+
+    let mut control = JamControl::connect(&dir.join("guest"), &[addr(&server)], "Invité").unwrap();
+    // Larger than one chunk, so it goes in several pieces.
+    let file: Vec<u8> = (0..(crate::wire::JAM_CHUNK * 2 + 10))
+        .map(|i| i as u8)
+        .collect();
+    let track = TrackInfo {
+        title: "Sien".into(),
+        artist: "Lui".into(),
+        duration_ms: 2000,
+        cover: Some(vec![1, 2]),
+        ..Default::default()
+    };
+    let mut sent = 0;
+    let entry = control
+        .add(&track, file.len() as u64, &mut &file[..], |n| sent = n)
+        .unwrap();
+    assert_eq!(sent, file.len() as u64);
+    let items = server.jam_items();
+    let theirs = items.iter().find(|i| i.id == entry).unwrap();
+    assert!(theirs.ready);
+    assert_eq!(theirs.added_by, "Invité");
+    let JamSource::File(path) = &theirs.source else {
+        panic!("not a file")
+    };
+    assert_eq!(std::fs::read(path).unwrap(), file);
+    assert_eq!(server.jam_cover(entry), Some(vec![1, 2]));
+    // The guest sees it ready in the pool.
+    loop {
+        let (_, entries) = next_pool(&mut guest);
+        if entries.iter().any(|e| e.id == entry && e.ready) {
+            break;
+        }
+    }
+
+    // A file shorter than announced is refused and leaves nothing.
+    assert!(matches!(
+        control.add(&track, 100, &mut &file[..10], |_| {}),
+        Err(Error::Refused)
+    ));
+    assert_eq!(server.jam_items().len(), 2);
+
+    server.jam_set_now(local);
+    loop {
+        let (now, _) = next_pool(&mut guest);
+        if now == local {
+            break;
+        }
+    }
+    control.remove(entry).unwrap();
+    assert!(!path.exists());
+    assert!(matches!(control.remove(entry), Err(Error::Refused)));
+    let path = path.clone();
+    server.stop();
+    assert!(!dir.join("pool").exists());
+    assert!(!path.exists());
+}
+
+#[test]
+fn jam_control_needs_a_jam() {
+    use crate::client::JamControl;
+    let dir = temp_dir("nojam");
+    let server = Server::start(&dir.join("host"), "Hôte", true).unwrap();
+    assert!(matches!(
+        JamControl::connect(&dir.join("guest"), &[addr(&server)], "Invité"),
+        Err(Error::Protocol)
+    ));
+}

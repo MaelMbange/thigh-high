@@ -55,6 +55,7 @@ class CastScreenTest {
                 onStartBroadcast = { calls += "start" },
                 onCancelBroadcast = { calls += "cancelBroadcast" },
                 onListen = { calls += "listen" },
+                onJam = { calls += "jam" },
                 onSetOpen = { calls += "open:$it" },
                 onForgetPaired = { calls += "forget:$it" },
                 onForgetAllPaired = { calls += "forgetAll" },
@@ -104,11 +105,12 @@ class CastScreenTest {
     }
 
     @Test
-    fun twoButtons() {
+    fun threeButtons() {
         show()
         rule.onNodeWithText("Diffuser").performClick()
         rule.onNodeWithText("S'abonner").performClick()
-        assertEquals(listOf("broadcast", "listen"), calls)
+        rule.onNodeWithText("Jam").performClick()
+        assertEquals(listOf("broadcast", "listen", "jam"), calls)
     }
 
     @Test
@@ -208,6 +210,32 @@ class CastScreenTest {
         rule.onNodeWithText("Changer de canal").performClick()
         rule.onNodeWithText("Arrêter l'écoute").performClick()
         assertEquals(listOf("switch", "unlisten"), calls)
+    }
+
+    @Test
+    fun theNextTrackTakesOverWhileListening() {
+        fun cover(color: Int) = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+            .apply { eraseColor(color) }
+        val a = cover(android.graphics.Color.RED)
+        val b = cover(android.graphics.Color.BLUE)
+        ui = CastUi.Listening(
+            "PC",
+            CastTrack("Un", "A", "", 180_000, a, CoverPalette.from(a), Lyrics.Synced(listOf(LyricLine(170_000, "fin")))),
+            playing = true,
+        )
+        show()
+        rule.onNodeWithText("Un").assertExists()
+        // The next title arrives while the end of the previous one is still heard.
+        ui = (ui as CastUi.Listening).copy(track = CastTrack("Deux", "B", "", 0, b, CoverPalette.from(b), null))
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.onNodeWithText("Deux").assertExists()
+        rule.onNodeWithContentDescription("Afficher les paroles").performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        ui = (ui as CastUi.Listening).copy(track = CastTrack("Trois", "C", "", 120_000, null, CoverPalette.Default, Lyrics.Plain("la la")))
+        rule.mainClock.advanceTimeBy(2_000)
+        ui = (ui as CastUi.Listening).copy(track = CastTrack("Quatre", "D", "", 10_000, a, CoverPalette.from(a), Lyrics.Synced(listOf(LyricLine(500, "x")))))
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.onNodeWithText("Quatre").assertExists()
     }
 
     @Test

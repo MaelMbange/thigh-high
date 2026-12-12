@@ -73,13 +73,14 @@ class PlaylistArrangeTest {
     }
 
     @Test
-    fun longPressStillOffersToDelete() {
+    fun longPressAloneNeverOffersToDelete() {
         show()
         rule.onAllNodesWithTag("playlistTile")[1].performTouchInput { longClick() }
         rule.waitForIdle()
         assertTrue(arranged.isEmpty())
         assertTrue(opened.isEmpty())
-        rule.onNodeWithText("Supprimer « B » ?").assertExists()
+        rule.onNodeWithText("Supprimer « B » ?").assertDoesNotExist()
+        assertTrue(deleted.isEmpty())
     }
 
     @Test

@@ -4,6 +4,7 @@
 //! here, the same way the terminal app hands over what ffmpeg decoded.
 
 mod cast;
+mod share;
 
 use std::path::Path;
 use std::sync::Mutex;

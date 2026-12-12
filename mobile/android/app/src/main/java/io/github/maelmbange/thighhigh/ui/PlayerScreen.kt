@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -63,6 +64,8 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -104,6 +107,8 @@ import io.github.maelmbange.thighhigh.R
 import io.github.maelmbange.thighhigh.Repeat
 import io.github.maelmbange.thighhigh.library.Track
 import io.github.maelmbange.thighhigh.playback.AudioTap
+import io.github.maelmbange.thighhigh.playback.SeekStyle
+import io.github.maelmbange.thighhigh.playback.Spectrum
 import io.github.maelmbange.thighhigh.playback.PulseDetector
 import io.github.maelmbange.thighhigh.playback.PulseSource
 import kotlin.math.abs
@@ -167,7 +172,7 @@ fun PlayerScreen(
     // swapped in one frame when it lands; the colors follow the picture
     // shown, so they change with it rather than when the new cover is read.
     var shownCover by remember { mutableStateOf(cover) }
-    val palette = shownCover.palette
+    val palette = (LocalThemeLock.current ?: shownCover.palette).styled()
     var showCover by rememberSaveable { mutableStateOf(true) }
     // The lyrics are looked up only while they are on screen.
     androidx.compose.runtime.DisposableEffect(showCover) {
@@ -346,11 +351,14 @@ fun PlayerScreen(
             // drag) give up as soon as anything else consumes the movement.
             .then(vertical)
     ) {
+    CoverBackdrop(
+        shownCover.bitmap,
+        palette.primary,
+        Modifier.fillMaxSize().graphicsLayer { translationY = dragOffset },
+    ) {
     Column(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { translationY = dragOffset }
-            .background(Brush.verticalGradient(listOf(lerp(background, palette.primary, 0.35f), background)))
             // The bottom inset is left to the "À suivre" strip, which runs
             // down to the screen's edge behind the navigation bar.
             .statusBarsPadding()
@@ -529,8 +537,9 @@ fun PlayerScreen(
             }
             FilledIconButton(
                 onClick = onTogglePlay,
-                modifier = Modifier.size(72.dp).pulse(bass, 3f),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.tertiary, contentColor = Color.Black),
+                modifier = Modifier.size(72.dp).pulse(bass, 3f).inkOutline(36.dp, 0.85f),
+                shape = if (Painterly.on) WobblyShape(36.dp, Painterly.strength, 7) else IconButtonDefaults.filledShape,
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.tertiary, contentColor = contentOn(palette.tertiary)),
             ) {
                 if (playback.isPlaying) Icon(Icons.Default.Pause, stringResource(R.string.pause), Modifier.size(40.dp))
                 else Icon(Icons.Default.PlayArrow, stringResource(R.string.play), Modifier.size(40.dp))
@@ -544,12 +553,14 @@ fun PlayerScreen(
             }
         }
 
-        // A faded strip at the bottom, like the list's refresh banner: tap it
-        // or drag up to see what comes next.
+        // A bubble at the bottom with the next track: tap it or drag up to
+        // see what comes next.
         UpNextBanner(
             Modifier.graphicsLayer { alpha = 1f - queueShown },
+            next = upNextTitle(upNext, history, playback.repeat),
             onClick = { settleQueue(-OPEN_VELOCITY) },
         )
+        }
         }
 
         // Always composed, off screen while closed, so opening never waits
@@ -561,6 +572,7 @@ fun PlayerScreen(
                 history = history,
                 current = track,
                 upNext = upNext,
+                looping = playback.repeat == io.github.maelmbange.thighhigh.Repeat.All,
                 onDrag = { delta ->
                     queueJob?.cancel()
                     queueShown = (queueShown - delta / screenHeight).coerceIn(0f, 1f)
@@ -585,39 +597,31 @@ private const val MODE_QUEUE = 2
 private const val MODE_IGNORED = 3
 
 @Composable
-private fun UpNextBanner(modifier: Modifier, onClick: () -> Unit) {
+private fun UpNextBanner(modifier: Modifier, next: String?, onClick: () -> Unit) {
+    // The same bubble in every style and mode (canvas section 10): a rounded
+    // pill, centered, with the queue icon and the next track's title.
     Box(
-        Modifier
-            // Room between the controls and the strip.
-            .padding(top = 20.dp)
-            // Edge to edge: out past the screen's side padding.
-            .layout { measurable, constraints ->
-                val bleed = SCREEN_PADDING.roundToPx()
-                val width = constraints.maxWidth + 2 * bleed
-                val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
-            }
-            // The caller's fade applies to the full width, not to the narrower slot.
-            .then(modifier)
-            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(TextColors.playing.copy(alpha = 0.06f), TextColors.playing.copy(alpha = 0.18f))
-                )
-            )
-            .clickable(onClick = onClick)
-            // Down to the bottom of the screen; the label stays above the navigation bar.
-            .navigationBarsPadding()
-            .height(44.dp),
+        modifier.fillMaxWidth().padding(top = 18.dp, bottom = 12.dp).navigationBarsPadding(),
         contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.KeyboardArrowUp, null, Modifier.size(18.dp), tint = TextColors.title.copy(alpha = 0.8f))
+        Row(
+            Modifier
+                .inkOutline(20.dp, 0.5f)
+                .clip(appShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f))
+                .clickable(onClick = onClick)
+                .height(40.dp)
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.AutoMirrored.Filled.QueueMusic, null, Modifier.size(20.dp), tint = TextColors.title)
             Text(
-                stringResource(R.string.queue),
-                Modifier.padding(start = 4.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = TextColors.title.copy(alpha = 0.8f),
+                if (next != null) stringResource(R.string.queue) + " · " + next else stringResource(R.string.queue),
+                Modifier.padding(start = 8.dp).widthIn(max = 260.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = TextColors.title,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
         }
     }
@@ -625,12 +629,12 @@ private fun UpNextBanner(modifier: Modifier, onClick: () -> Unit) {
 
 @Composable
 private fun CoverArt(cover: Cover, modifier: Modifier) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = appShape(16.dp)
     if (cover.bitmap != null) {
         Image(
             cover.bitmap.asImageBitmap(),
             contentDescription = null,
-            modifier = modifier.clip(shape),
+            modifier = modifier.inkOutline(16.dp, 0.8f).clip(shape),
             contentScale = ContentScale.Crop,
         )
     } else {
@@ -667,7 +671,7 @@ private fun SeekBar(
     val duration = playback.durationMs
     val fraction = dragFraction
         ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val levels = rememberBarLevels()
+    val levels = rememberBarLevels(LocalSeekStyle.current)
     val currentDuration by rememberUpdatedState(duration)
     val seek by rememberUpdatedState(onSeek)
 
@@ -722,8 +726,14 @@ private fun SeekBar(
                 val boost = 1f + (SEEK_GAIN - 1f) * exp(-(d * d) / (2f * sigma * sigma))
                 val level = bars[i] * boost
                 val h = (minHeight + level * (maxHeight - minHeight)).coerceAtMost(ceiling)
-                val color = if (x + barWidth / 2 <= playedX) lerp(palette.secondary, palette.tertiary, level.coerceAtMost(1f))
-                else palette.secondary.copy(alpha = 0.25f)
+                val played = x + barWidth / 2 <= playedX
+                val color = when {
+                    // The played part in the same colors in both styles; in
+                    // painterly the rest is a plain gray, never blending with it.
+                    played -> lerp(palette.secondary, palette.tertiary, level.coerceAtMost(1f))
+                    Painterly.on -> Painterly.InkSoft.copy(alpha = if (Painterly.isDark) 0.28f else 0.22f)
+                    else -> palette.secondary.copy(alpha = 0.25f)
+                }
                 drawRoundRect(
                     color,
                     topLeft = Offset(x, mid - h / 2),
@@ -734,7 +744,13 @@ private fun SeekBar(
             // The position dot stays on the center line while the bars move.
             val radius = 6.dp.toPx()
             val dot = Offset(playedX.coerceIn(radius, size.width - radius), mid)
-            drawCircle(Color.White, radius, dot)
+            if (Painterly.on) {
+                // A paper dot ringed in ink.
+                drawCircle(Painterly.CardHigh, radius * 1.15f, dot)
+                drawCircle(Painterly.Ink, radius * 1.15f, dot, style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx()))
+            } else {
+                drawCircle(Color.White, radius, dot)
+            }
             drawCircle(palette.tertiary, radius * 0.6f, dot)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -757,34 +773,47 @@ private const val SEEK_REACH_BARS = 6.5f
 /** Bars across the seek bar. */
 private const val BAR_COUNT = 48
 
+/** How the seek bar's bars move, picked in the settings. */
+val LocalSeekStyle = androidx.compose.runtime.staticCompositionLocalOf { SeekStyle.Waveform }
+
 /**
- * One level per bar, 0 to 1, updated every frame from the audio being heard:
- * each bar follows the loudness of its slice of the current waveform, so the
- * row ripples with the music, jumps on kicks and settles when paused.
+ * One level per bar, 0 to 1, updated every frame from the audio being heard.
+ * [SeekStyle.Waveform]: each bar follows the loudness of its slice of the
+ * current waveform, so the row ripples with the music, jumps on kicks and
+ * settles when paused. [SeekStyle.Spectrum]: the music's spectrum, bass on
+ * the left and highs on the right (see [Spectrum]).
  */
 @Composable
-private fun rememberBarLevels(): androidx.compose.runtime.State<FloatArray> {
+private fun rememberBarLevels(style: SeekStyle): androidx.compose.runtime.State<FloatArray> {
     val levels = remember { mutableStateOf(FloatArray(BAR_COUNT)) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(style) {
         val window = FloatArray(2048)
         val smoothed = FloatArray(BAR_COUNT)
+        val spectrum = if (style == SeekStyle.Spectrum) Spectrum(BAR_COUNT) else null
+        val target = FloatArray(BAR_COUNT)
         while (true) withFrameNanos {
             val playing = AudioTap.waveform(window)
-            val chunk = window.size / BAR_COUNT
-            var loudest = 0f
-            val rms = FloatArray(BAR_COUNT) { b ->
-                var e = 0f
-                for (j in b * chunk until (b + 1) * chunk) e += window[j] * window[j]
-                sqrt(e / chunk).also { loudest = max(loudest, it) }
+            if (spectrum != null) {
+                spectrum.levels(window, playing, AudioTap.rate, target)
+            } else {
+                val chunk = window.size / BAR_COUNT
+                var loudest = 0f
+                val rms = FloatArray(BAR_COUNT) { b ->
+                    var e = 0f
+                    for (j in b * chunk until (b + 1) * chunk) e += window[j] * window[j]
+                    sqrt(e / chunk).also { loudest = max(loudest, it) }
+                }
+                // Relative to the loudest slice, so quiet tracks still move; scaled by
+                // the overall level so a quiet passage stays lower than a loud one.
+                val overall = (loudest / 0.3f).coerceIn(0f, 1f)
+                for (b in 0 until BAR_COUNT) {
+                    target[b] = if (!playing || loudest == 0f) 0f
+                    else (rms[b] / loudest) * (0.35f + 0.65f * overall)
+                }
             }
-            // Relative to the loudest slice, so quiet tracks still move; scaled by
-            // the overall level so a quiet passage stays lower than a loud one.
-            val overall = (loudest / 0.3f).coerceIn(0f, 1f)
             for (b in 0 until BAR_COUNT) {
-                val target = if (!playing || loudest == 0f) 0f
-                else (rms[b] / loudest) * (0.35f + 0.65f * overall)
                 // Rise at once, fall back smoothly.
-                smoothed[b] = if (target > smoothed[b]) target else smoothed[b] * 0.86f + target * 0.14f
+                smoothed[b] = if (target[b] > smoothed[b]) target[b] else smoothed[b] * 0.86f + target[b] * 0.14f
             }
             levels.value = smoothed.copyOf()
         }
@@ -973,15 +1002,23 @@ internal fun LivePlayerScreen(
     channel: Int = io.github.maelmbange.thighhigh.cast.CastNative.LIVE,
     liveListeners: Int = 0,
     onTune: (Int) -> Unit = {},
+    /** Set for a jam: its pool, and adding, taking off, skipping. */
+    jam: JamControls? = null,
 ) {
-    val palette = track?.palette ?: CoverPalette.Default
+    if (jam != null) {
+        JamScreen(from, track, playing, positionMs, jam, onStop)
+        return
+    }
+    val palette = (LocalThemeLock.current ?: track?.palette ?: CoverPalette.Default).styled()
+    var poolOpen by rememberSaveable { mutableStateOf(false) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     val background = MaterialTheme.colorScheme.background
     var showCover by rememberSaveable { mutableStateOf(true) }
     val bass = rememberBassLevel(pulseSource)
+    CoverBackdrop(track?.cover, palette.primary, Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(lerp(background, palette.primary, 0.35f), background)))
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = SCREEN_PADDING),
@@ -992,7 +1029,8 @@ internal fun LivePlayerScreen(
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(48.dp))
             Text(
-                stringResource(R.string.cast_live_from, from) + if (playing) "" else " · " + stringResource(R.string.cast_paused),
+                stringResource(if (jam != null) R.string.jam_from else R.string.cast_live_from, from) +
+                    if (playing || track == null) "" else " · " + stringResource(R.string.cast_paused),
                 Modifier.weight(1f).testTag("castLiveFrom"),
                 color = palette.primary,
                 style = MaterialTheme.typography.labelLarge,
@@ -1078,15 +1116,92 @@ internal fun LivePlayerScreen(
             )
         }
         Spacer(Modifier.height(8.dp))
+        if (jam != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton(onClick = { poolOpen = true }, modifier = Modifier.weight(1f).testTag("jamPool")) {
+                    Icon(Icons.AutoMirrored.Filled.QueueMusic, null)
+                    val waiting = jam.pool.entries.count { it.id != jam.pool.now }
+                    Text(stringResource(R.string.jam_pool_button, waiting), Modifier.padding(start = 6.dp))
+                }
+                IconButton(onClick = { picking = true }) {
+                    Icon(Icons.Default.Add, stringResource(R.string.jam_add))
+                }
+                if (jam.host) {
+                    IconButton(onClick = jam.onTogglePause) {
+                        if (jam.paused) Icon(Icons.Default.PlayArrow, stringResource(R.string.play))
+                        else Icon(Icons.Default.Pause, stringResource(R.string.pause))
+                    }
+                    IconButton(onClick = jam.onSkip, enabled = jam.pool.now != 0) {
+                        Icon(Icons.Default.SkipNext, stringResource(R.string.next))
+                    }
+                }
+            }
+        }
         Button(
             onClick = onStop,
             modifier = Modifier.fillMaxWidth().pulse(bass, 1f),
-            colors = ButtonDefaults.buttonColors(containerColor = palette.tertiary, contentColor = Color.Black),
+            colors = ButtonDefaults.buttonColors(containerColor = palette.tertiary, contentColor = contentOn(palette.tertiary)),
         ) {
-            Text(stringResource(R.string.cast_stop_listening))
+            Text(stringResource(when {
+                jam?.host == true -> R.string.jam_stop
+                jam != null -> R.string.jam_leave
+                else -> R.string.cast_stop_listening
+            }))
         }
-        OutlinedButton(onClick = onSwitch, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            Text(stringResource(R.string.cast_switch_channel), color = TextColors.title)
+        OutlinedButton(onClick = jam?.onSettings ?: onSwitch, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            Text(stringResource(if (jam?.onSettings != null) R.string.jam_settings else R.string.cast_switch_channel), color = TextColors.title)
         }
     }
+    }
+    if (jam != null && poolOpen) {
+        JamPoolSheet(
+            pool = jam.pool,
+            sending = jam.sending,
+            onAdd = { picking = true },
+            onRemove = { jam.onRemove(it.id) },
+            onDismiss = { poolOpen = false },
+        )
+    }
+    if (jam != null && picking) {
+        TrackPickerSheet(
+            library = jam.library,
+            already = emptySet(),
+            onAdd = { ids ->
+                picking = false
+                val byId = jam.library.associateBy { it.id }
+                jam.onAdd(ids.mapNotNull(byId::get))
+            },
+            onDismiss = { picking = false },
+        )
+    }
 }
+
+/** What a jam adds to the live player: its pool and how to change it. */
+class JamControls(
+    val pool: io.github.maelmbange.thighhigh.cast.JamPool,
+    /** Tracks of this phone still being sent. */
+    val sending: Int,
+    val library: List<Track>,
+    /** This phone hosts the jam: it can pause and skip. */
+    val host: Boolean,
+    val paused: Boolean,
+    val onAdd: (List<Track>) -> Unit,
+    val onRemove: (Int) -> Unit,
+    val onSkip: () -> Unit = {},
+    val onTogglePause: () -> Unit = {},
+    /** The host's code and devices; null for a guest. */
+    val onSettings: (() -> Unit)? = null,
+    /** This phone's name on the network: its tracks show "toi". */
+    val me: String = "",
+    /** Who is in the jam (the host adds itself). */
+    val people: List<String> = emptyList(),
+    /** The host's pairing code, null when the jam is open. */
+    val code: String? = null,
+)
+
+/**
+ * The title shown in the "À suivre" bubble. On the last track of a looping
+ * queue the next one is the first of the queue (the oldest one heard).
+ */
+internal fun upNextTitle(upNext: List<QueueEntry>, history: List<QueueEntry>, repeat: Repeat): String? =
+    upNext.firstOrNull()?.title ?: history.firstOrNull()?.title?.takeIf { repeat == Repeat.All }

@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -98,7 +99,7 @@ fun TrackPickerSheet(
     // In the order ticked, which is the order they are added in.
     val picked = remember { mutableStateListOf<Long>() }
     val shown = remember(library, query) { library.filter { it.matchesSearch(query) } }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, modifier = Modifier.statusBarsPadding()) {
         Column(Modifier.fillMaxHeight(0.92f)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, bottom = 8.dp),
@@ -130,7 +131,7 @@ fun TrackPickerSheet(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(28.dp),
+                shape = appShape(28.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -148,6 +149,7 @@ fun TrackPickerSheet(
                     }
                     ListItem(
                         modifier = Modifier.clickable(enabled = !inside) { toggle() },
+                        leadingContent = { TrackThumb(track.id, dim = inside) },
                         headlineContent = { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = {
                             Text(

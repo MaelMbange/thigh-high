@@ -1,2 +1,11 @@
 /target
 .vscode
+.idea/
+
+# Temporary folders used to move bundles and patches onto a PC
+/.tmp-*/
+
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini

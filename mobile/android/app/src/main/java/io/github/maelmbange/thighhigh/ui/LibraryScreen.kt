@@ -1,5 +1,25 @@
 package io.github.maelmbange.thighhigh.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.filled.Label
+import io.github.maelmbange.thighhigh.library.FilterField
+import io.github.maelmbange.thighhigh.library.filterValues
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.core.graphics.scale
+import androidx.compose.ui.draw.clip
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -11,6 +31,8 @@ import androidx.compose.ui.geometry.Size
 import kotlin.math.PI
 import kotlin.math.sin
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,6 +56,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.IconButton
@@ -88,6 +111,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -138,45 +162,34 @@ fun LibraryScreen(
     query: String,
     onQueryChange: (String) -> Unit,
     onShufflePlay: () -> Unit,
+    /** The whole library, for the quick filter chips. */
+    library: List<Track>? = tracks,
+    onPickFilter: (Filter) -> Unit = {},
 ) {
     // Kept so the chip can fold away still showing the filter it removed.
     var lastFilter by remember { mutableStateOf(filter) }
     if (filter != null) lastFilter = filter
     Column(Modifier.fillMaxSize()) {
         SearchBar(query, onQueryChange)
-        ListHeader(count = tracks?.size, onShufflePlay = onShufflePlay)
-        // The filter in use, under the search bar; × removes it.
-        AnimatedVisibility(
-            visible = filter != null,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            val shown = filter ?: lastFilter ?: return@AnimatedVisibility
-            InputChip(
-                selected = true,
-                onClick = onClearFilter,
-                label = { Text("${shown.field.label()} : ${filterValueLabel(shown.value)}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                leadingIcon = { Icon(shown.field.icon, null, Modifier.size(18.dp)) },
-                trailingIcon = { Icon(Icons.Default.Close, stringResource(R.string.filter_clear), Modifier.size(18.dp)) },
-                colors = InputChipDefaults.inputChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                    selectedLabelColor = TextColors.title,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTrailingIconColor = TextColors.title,
-                ),
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
+        // No filter: "Tous" and shortcuts to the biggest genres and artists.
+        // A filter on: its chip alone, × removes it.
+        AnimatedContent(filter, label = "chips", transitionSpec = { fadeIn() togetherWith fadeOut() }) { shown ->
+            if (shown == null) QuickFilters(library.orEmpty(), onPickFilter)
+            else ActiveFilter(shown, onClearFilter)
         }
-        // Fades away once the result has been shown for a while.
+        // Fades away once the result has been shown for a while; × hides it sooner.
         var lastScan by remember { mutableStateOf(genreScan) }
         if (genreScan != null) lastScan = genreScan
+        var hiddenScan by remember { mutableStateOf<Int?>(null) }
+        val scanId = genreScan?.total
         AnimatedVisibility(
-            visible = genreScan != null,
+            visible = genreScan != null && hiddenScan != scanId,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
         ) {
-            lastScan?.let { GenreScanBanner(it) }
+            lastScan?.let { GenreScanBanner(it, onHide = { hiddenScan = scanId }) }
         }
+        ListHeader(count = tracks?.size, onShufflePlay = onShufflePlay)
         // Pull the list down to rescan the music folder.
         // Pull the list down to rescan the music folder: a faded banner slides
         // in above the list instead of the usual spinning icon.
@@ -220,7 +233,7 @@ private fun SearchBar(query: String, onQueryChange: (String) -> Unit) {
             }
         },
         singleLine = true,
-        shape = RoundedCornerShape(28.dp),
+        shape = appShape(28.dp),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         colors = TextFieldDefaults.colors(
@@ -238,43 +251,149 @@ private fun SearchBar(query: String, onQueryChange: (String) -> Unit) {
 @Composable
 private fun ListHeader(count: Int?, onShufflePlay: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             count?.let { pluralStringResource(R.plurals.track_count, it, it) }.orEmpty(),
             Modifier.weight(1f),
             style = MaterialTheme.typography.labelLarge,
-            color = TextColors.info,
+            color = MaterialTheme.colorScheme.primary,
         )
-        TextButton(onClick = onShufflePlay, enabled = (count ?: 0) > 0) {
-            Icon(Icons.Default.Shuffle, null, Modifier.size(18.dp))
-            Text(stringResource(R.string.shuffle_play), Modifier.padding(start = 6.dp))
+        androidx.compose.material3.FilledTonalButton(
+            onClick = onShufflePlay,
+            enabled = (count ?: 0) > 0,
+            modifier = Modifier.height(40.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+        ) {
+            Icon(Icons.Default.Shuffle, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.shuffle_play), Modifier.padding(start = 8.dp))
         }
     }
 }
 
+/** A chip of the quick filter row: [dot] in the color of its kind. */
 @Composable
-private fun GenreScanBanner(scan: GenreScan) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        val text = if (scan.finished) {
-            pluralStringResource(R.plurals.genre_scan_done, scan.total, scan.found, scan.total)
-        } else {
-            stringResource(R.string.genre_scan_running, scan.done, scan.total)
+private fun QuickChip(label: String, selected: Boolean, dot: Color?, onClick: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    val shape = appShape(10.dp)
+    Row(
+        Modifier.height(32.dp).clip(shape)
+            .then(if (selected) Modifier.background(primary.copy(alpha = 0.24f)) else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape))
+            .clickable(onClick = onClick)
+            .padding(start = if (selected) 8.dp else 12.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when {
+            selected -> Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = primary)
+            dot != null -> Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
         }
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (scan.finished && scan.failed > 0) {
+        Text(label, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelLarge, color = TextColors.title, maxLines = 1)
+    }
+}
+
+/** "Tous", then the three biggest genres and the three biggest artists. */
+@Composable
+private fun QuickFilters(library: List<Track>, onPick: (Filter) -> Unit) {
+    val shortcuts = remember(library) {
+        fun top(field: FilterField) = filterValues(library, field)
+            .filter { it.first != FilterField.UNKNOWN }
+            .sortedByDescending { it.second }
+            .take(3)
+            .map { Filter(field, it.first) }
+        top(FilterField.Genre) + top(FilterField.Artist)
+    }
+    androidx.compose.foundation.lazy.LazyRow(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item { QuickChip(stringResource(R.string.filter_all), selected = true, dot = null) {} }
+        items(shortcuts, key = { "${it.field}:${it.value}" }) { f ->
+            QuickChip(f.value, selected = false, dot = if (f.field == FilterField.Genre) TextColors.genre else TextColors.artist) { onPick(f) }
+        }
+    }
+}
+
+/** The filter in use, tinted by its kind; × removes it. */
+@Composable
+private fun ActiveFilter(filter: Filter, onClear: () -> Unit) {
+    val tint = when (filter.field) {
+        FilterField.Artist -> TextColors.artist
+        FilterField.Genre -> TextColors.genre
+        FilterField.Album -> MaterialTheme.colorScheme.primary
+    }
+    val shape = appShape(16.dp)
+    Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp)) {
+        Row(
+            Modifier.height(32.dp).clip(shape).background(tint.copy(alpha = 0.18f)).border(1.dp, tint.copy(alpha = 0.35f), shape)
+                .clickable(onClick = onClear).padding(start = 10.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(filter.field.icon, null, Modifier.size(16.dp), tint = tint)
             Text(
-                pluralStringResource(R.plurals.genre_scan_failed, scan.failed, scan.failed),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                filter.field.label() + " : ",
+                Modifier.padding(start = 6.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = TextColors.info,
             )
+            Text(
+                filterValueLabel(filter.value),
+                Modifier.widthIn(max = 220.dp),
+                style = MaterialTheme.typography.labelLarge,
+                color = TextColors.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(Icons.Default.Close, stringResource(R.string.filter_clear), Modifier.padding(start = 4.dp).size(16.dp), tint = TextColors.title)
         }
-        if (!scan.finished && scan.total > 0) {
-            LinearProgressIndicator(
-                progress = { scan.done.toFloat() / scan.total },
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            )
+    }
+}
+
+/**
+ * The genre search as a thin card: a ring turning around the tag icon,
+ * the count and a progress line; × hides it.
+ */
+@Composable
+private fun GenreScanBanner(scan: GenreScan, onHide: () -> Unit = {}) {
+    val tint = TextColors.genre
+    val shape = appShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(shape)
+            .background(tint.copy(alpha = 0.10f)).border(1.dp, tint.copy(alpha = 0.25f), shape)
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            if (!scan.finished) CircularProgressIndicator(Modifier.matchParentSize(), color = tint, trackColor = tint.copy(alpha = 0.25f), strokeWidth = 2.5.dp)
+            Icon(Icons.AutoMirrored.Filled.Label, null, Modifier.size(14.dp), tint = tint)
+        }
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            val text = if (scan.finished) {
+                pluralStringResource(R.plurals.genre_scan_done, scan.total, scan.found, scan.total)
+            } else {
+                stringResource(R.string.genre_scan_running, scan.done, scan.total)
+            }
+            Text(text, style = MaterialTheme.typography.labelLarge, color = TextColors.title)
+            if (scan.finished && scan.failed > 0) {
+                Text(
+                    pluralStringResource(R.plurals.genre_scan_failed, scan.failed, scan.failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (!scan.finished && scan.total > 0) {
+                LinearProgressIndicator(
+                    progress = { scan.done.toFloat() / scan.total },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp).clip(RoundedCornerShape(2.dp)),
+                    color = tint,
+                    trackColor = tint.copy(alpha = 0.2f),
+                    drawStopIndicator = {},
+                )
+            }
+        }
+        IconButton(onClick = onHide, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Default.Close, stringResource(R.string.hide), Modifier.size(18.dp), tint = TextColors.info)
         }
     }
 }
@@ -289,6 +408,11 @@ private fun BoxScope.LibraryList(
     onTrackLongClick: (Track) -> Unit,
     onDelete: (Track) -> Unit,
 ) {
+        val selection = LocalTrackSelection.current
+        // "Tout sélectionner" takes the tracks shown (filter and search applied).
+        androidx.compose.runtime.SideEffect {
+            if (selection?.isOn(SELECTION_ALL) == true && tracks != null) selection.pool = tracks
+        }
         when {
             tracks == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             tracks.isEmpty() -> Text(
@@ -298,17 +422,32 @@ private fun BoxScope.LibraryList(
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyLarge,
             )
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomPad.current)) {
                 items(tracks, key = { it.id }) { track ->
                     // Rows glide into place when the search or filter changes.
                     Box(Modifier.animateItem()) {
-                    SwipeToReveal(onAction = { onDelete(track) }) {
+                    val selecting = selection?.isOn(SELECTION_ALL) == true
+                    val swipeSend = LocalSwipeSend.current
+                    SwipeToReveal(
+                        onAction = { onDelete(track) },
+                        onSwipeRight = swipeSend?.takeIf { !selecting }?.let { send -> { send.send(track) } },
+                        rightLabel = swipeSend?.label,
+                    ) {
+                        // A long press starts selecting (to send tracks); ⋮ opens the actions.
                         TrackRow(
                             track,
                             current = track.id == currentId,
                             animate = isPlaying,
-                            onLongClick = { onTrackLongClick(track) },
-                        ) { onTrackClick(track) }
+                            onLongClick = {
+                                when {
+                                    selection == null -> onTrackLongClick(track)
+                                    selecting -> selection.toggle(track)
+                                    else -> selection.start(track, tracks, SELECTION_ALL)
+                                }
+                            },
+                            selected = if (selecting) track.id in selection!!.ids else null,
+                            onMenu = { onTrackLongClick(track) },
+                        ) { if (selecting) selection!!.toggle(track) else onTrackClick(track) }
                     }
                     }
                 }
@@ -318,53 +457,83 @@ private fun BoxScope.LibraryList(
 
 private val ListColors = TextColors
 
+/** The owner key of a selection started in "Tout". */
+const val SELECTION_ALL = "all"
+
 /** A track of a list; a long press opens its actions (play next, add to a playlist…). */
 @Composable
-fun TrackRow(track: Track, current: Boolean, animate: Boolean, onLongClick: () -> Unit, onClick: () -> Unit) {
-    val playing = current
-    // Like the terminal app, the current track's whole row is filled with the
-    // cover's main color, its text in black or white to stay readable.
-    val highlight = MaterialTheme.colorScheme.primary
-    val onHighlight = MaterialTheme.colorScheme.onPrimary
-    ListItem(
-        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        leadingContent = if (playing) {
-            { PlayingBars(animate, onHighlight) }
-        } else {
-            null
-        },
-        headlineContent = {
+fun TrackRow(
+    track: Track,
+    current: Boolean,
+    animate: Boolean,
+    onLongClick: () -> Unit,
+    /** Selection mode: whether this track is checked (a round check replaces the ⋮); null outside it. */
+    selected: Boolean? = null,
+    /** The ⋮ button: the track's actions. */
+    onMenu: () -> Unit = onLongClick,
+    onClick: () -> Unit,
+) {
+    // The current track sits in a lightly tinted card, its title in the
+    // cover's main color and the bars moving over its cover.
+    val primary = MaterialTheme.colorScheme.primary
+    val shape = appShape(14.dp)
+    // A checked track sits in the same tinted card as the current one.
+    val card = current || selected == true
+    Row(
+        Modifier.fillMaxWidth()
+            .then(
+                if (card) Modifier.padding(horizontal = 8.dp).clip(shape)
+                    .background(primary.copy(alpha = 0.13f)).border(1.dp, primary.copy(alpha = 0.22f), shape)
+                else Modifier
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .height(64.dp)
+            .padding(start = if (card) 8.dp else 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TrackThumb(track.id, size = 48.dp, overlay = if (current) { { PlayingBars(animate, Color.White) } } else null)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(
                 track.title,
+                color = if (current) primary else ListColors.title,
+                style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                fontWeight = if (playing) FontWeight.Bold else null,
+                fontWeight = if (current) FontWeight.Medium else null,
             )
-        },
-        supportingContent = {
             val artist = track.artist ?: stringResource(R.string.unknown_artist)
             Text(
                 buildAnnotatedString {
-                    append(artist)
+                    withStyle(SpanStyle(color = ListColors.artist)) { append(artist) }
                     if (track.genre != null) {
-                        append(" · ")
-                        withStyle(SpanStyle(color = if (playing) onHighlight else ListColors.genre)) { append(track.genre) }
+                        withStyle(SpanStyle(color = ListColors.info)) { append(" · ") }
+                        withStyle(SpanStyle(color = ListColors.genre)) { append(track.genre) }
                     }
                 },
+                style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        },
-        trailingContent = { track.duration?.let { Text(formatDuration(it)) } },
-        colors = ListItemDefaults.colors(
-            containerColor = if (playing) highlight else MaterialTheme.colorScheme.surface,
-            headlineColor = if (playing) onHighlight else ListColors.title,
-            supportingColor = if (playing) onHighlight.copy(alpha = 0.85f) else ListColors.artist,
-            trailingIconColor = if (playing) onHighlight else ListColors.info,
-        ),
-    )
+        }
+        track.duration?.let {
+            Text(formatDuration(it), color = if (current) primary else ListColors.info, style = MaterialTheme.typography.bodySmall)
+        }
+        if (selected != null) {
+            Spacer(Modifier.width(8.dp))
+            SelectCheck(selected)
+        } else {
+            IconButton(onClick = onMenu, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Default.MoreVert, stringResource(R.string.track_actions_for, track.title), tint = ListColors.info)
+            }
+        }
+    }
 }
 
+/**
+ * The mini player: a floating card above the tabs, tinted by the blurred
+ * cover of the track. Swipe it left or right for the next or previous
+ * track; tap it to open the player.
+ */
 @Composable
 fun MiniPlayer(
     track: Track,
@@ -374,64 +543,93 @@ fun MiniPlayer(
     onOpen: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
+    onPrevious: () -> Unit = {},
+    cover: android.graphics.Bitmap? = null,
 ) {
-    // Fixed Catppuccin colors, like the list, whatever the cover looks like.
-    val base = MaterialTheme.colorScheme.surfaceContainer
-    val accent = ListColors.playing
-    Surface(onClick = onOpen, color = base) {
-        Column(
-            Modifier.background(
-                Brush.horizontalGradient(listOf(lerp(base, accent, 0.30f), lerp(base, accent, 0.08f)))
-            )
-        ) {
-            MiniProgress(durationMs, positionMs)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                AnimatedContent(
-                    track,
-                    Modifier.weight(1f),
-                    contentKey = { it.id },
-                    transitionSpec = {
-                        (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut())
+    val accent = MaterialTheme.colorScheme.primary
+    val scope = rememberCoroutineScope()
+    val offset = remember { androidx.compose.animation.core.Animatable(0f) }
+    val small = remember(cover) { cover?.scale(12, 12) }
+    Box(
+        Modifier
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .fillMaxWidth()
+            .height(64.dp)
+            .shadow(if (Painterly.on || !Painterly.isDark) 3.dp else 10.dp, appShape(16.dp))
+            .inkOutline(16.dp, 0.8f).clip(appShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onOpen)
+            .pointerInput(onNext, onPrevious) {
+                val threshold = 72.dp.toPx()
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        val x = offset.value
+                        scope.launch {
+                            when {
+                                x < -threshold -> onNext()
+                                x > threshold -> onPrevious()
+                            }
+                            offset.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.8f))
+                        }
                     },
-                    label = "mini",
-                ) { track ->
+                    onDragCancel = { scope.launch { offset.animateTo(0f) } },
+                ) { change, amount ->
+                    change.consume()
+                    scope.launch { offset.snapTo(offset.value + amount) }
+                }
+            },
+    ) {
+        // The cover, blurred into a glow of its colors, under a dark veil.
+        if (small != null) {
+            androidx.compose.foundation.Image(
+                small.asImageBitmap(),
+                null,
+                Modifier.matchParentSize().graphicsLayer { scaleX = 1.4f; scaleY = 2.2f; alpha = 0.6f },
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+            )
+        } else {
+            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(accent.copy(alpha = 0.35f), accent.copy(alpha = 0.08f)))))
+        }
+        Box(Modifier.matchParentSize().background(if (Painterly.on) Painterly.Paper.copy(alpha = 0.4f) else if (Painterly.isDark) Color(0xFF181412).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.55f)))
+        Row(
+            Modifier.fillMaxSize().padding(start = 4.dp, end = 4.dp).graphicsLayer { translationX = offset.value * 0.5f },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onPrevious, modifier = Modifier.width(32.dp)) {
+                Icon(Icons.Default.ChevronLeft, stringResource(R.string.previous), tint = TextColors.title.copy(alpha = 0.7f))
+            }
+            TrackThumb(track.id, size = 44.dp)
+            AnimatedContent(
+                track,
+                Modifier.weight(1f).padding(start = 10.dp),
+                contentKey = { it.id },
+                transitionSpec = {
+                    (slideInVertically { it / 2 } + fadeIn()) togetherWith (slideOutVertically { -it / 2 } + fadeOut())
+                },
+                label = "mini",
+            ) { track ->
                 Column {
-                    Text(
-                        track.title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ListColors.title,
-                    )
+                    Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = TextColors.title)
                     Text(
                         track.artist ?: stringResource(R.string.unknown_artist),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,
-                        color = ListColors.artist,
+                        color = TextColors.artist,
                     )
                 }
-                }
-                FilledIconButton(
-                    onClick = onTogglePlay,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = accent, contentColor = Color.Black),
-                ) {
-                    if (isPlaying) {
-                        Icon(Icons.Default.Pause, stringResource(R.string.pause))
-                    } else {
-                        Icon(Icons.Default.PlayArrow, stringResource(R.string.play))
-                    }
-                }
-                IconButton(onClick = onNext) {
-                    Icon(Icons.Default.SkipNext, stringResource(R.string.next), tint = TextColors.title)
-                }
             }
+            IconButton(onClick = onTogglePlay) {
+                if (isPlaying) Icon(Icons.Default.Pause, stringResource(R.string.pause), tint = TextColors.title)
+                else Icon(Icons.Default.PlayArrow, stringResource(R.string.play), tint = TextColors.title)
+            }
+            IconButton(onClick = onNext, modifier = Modifier.width(32.dp)) {
+                Icon(Icons.Default.ChevronRight, stringResource(R.string.next), tint = TextColors.title.copy(alpha = 0.7f))
+            }
+        }
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 12.dp)) {
+            MiniProgress(durationMs, positionMs)
         }
     }
 }
@@ -464,7 +662,7 @@ internal fun formatDuration(d: Duration): String {
  * keep the icon's own shape when it is paused or stopped.
  */
 @Composable
-private fun PlayingBars(animate: Boolean, color: Color) {
+internal fun PlayingBars(animate: Boolean, color: Color) {
     // Heights of the GraphicEq bars, in units of its 24-unit grid.
     val rest = floatArrayOf(4f, 12f, 20f, 12f, 4f)
     val time = if (animate) {
@@ -541,6 +739,10 @@ private fun BoxScope.RefreshBanner(fraction: Float, refreshing: Boolean, height:
  * A list row that slides left under the finger to show a delete action behind
  * it. It snaps open past half the action's width (or on a quick swipe) and
  * closes again otherwise, or once the action is used.
+ *
+ * With [onSwipeRight], pulling it to the right past a threshold does that
+ * at once (send to the default device, docs/share.md "Envoi rapide"): the
+ * gap shows the send icon and [rightLabel], and the row springs back.
  */
 @Composable
 fun SwipeToReveal(
@@ -549,10 +751,15 @@ fun SwipeToReveal(
     label: Int = R.string.delete,
     /** Slides the row back once the action is tapped; off when the row goes away at once. */
     closeOnAction: Boolean = true,
+    onSwipeRight: (() -> Unit)? = null,
+    rightLabel: String? = null,
     content: @Composable () -> Unit,
 ) {
     val actionWidth = 96.dp
     val openOffset = -with(LocalDensity.current) { actionWidth.toPx() }
+    val rightMax = with(LocalDensity.current) { 132.dp.toPx() }
+    val rightAt = with(LocalDensity.current) { 96.dp.toPx() }
+    val swipeRight by androidx.compose.runtime.rememberUpdatedState(onSwipeRight)
     var offset by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
@@ -603,6 +810,29 @@ fun SwipeToReveal(
                 }
             }
         }
+        if (offset > 0f) Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .width(with(LocalDensity.current) { offset.toDp() })
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            val revealed = with(LocalDensity.current) { offset.toDp() }
+            val shown = ((revealed - 16.dp) / 48.dp).coerceIn(0f, 1f)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.graphicsLayer { alpha = shown }) {
+                Icon(Icons.AutoMirrored.Filled.Send, null, tint = MaterialTheme.colorScheme.onPrimary)
+                Text(
+                    rightLabel ?: stringResource(R.string.share_swipe_send),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
+            }
+        }
         Box(
             Modifier
                 .offset { IntOffset(offset.roundToInt(), 0) }
@@ -615,18 +845,31 @@ fun SwipeToReveal(
                         val velocity = VelocityTracker()
                         velocity.addPosition(down.uptimeMillis, down.position)
                         var taken = false
+                        // Pulled to the right from a closed row: send (when offered).
+                        var right = false
                         val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
                             if (over < 0f || offset < 0f) {
                                 taken = true
                                 change.consume()
                                 offset = (offset + over).coerceIn(openOffset, 0f)
+                            } else if (swipeRight != null && offset == 0f && over > 0f) {
+                                taken = true
+                                right = true
+                                change.consume()
+                                offset = over.coerceIn(0f, rightMax)
                             }
                         }
                         if (drag == null || !taken) return@awaitEachGesture
                         horizontalDrag(drag.id) { change ->
                             velocity.addPosition(change.uptimeMillis, change.position)
-                            offset = (offset + change.positionChange().x).coerceIn(openOffset, 0f)
+                            offset = if (right) (offset + change.positionChange().x).coerceIn(0f, rightMax)
+                            else (offset + change.positionChange().x).coerceIn(openOffset, 0f)
                             change.consume()
+                        }
+                        if (right) {
+                            if (offset >= rightAt) swipeRight?.invoke()
+                            scope.launch { animate(offset, 0f) { value, _ -> offset = value } }
+                            return@awaitEachGesture
                         }
                         val v = velocity.calculateVelocity().x
                         val open = when {
